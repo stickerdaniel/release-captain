@@ -1,0 +1,36 @@
+name: Own release PR
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - changelog.d/**
+      - CHANGELOG.md
+      - .github/workflows/own-release-pr.yml
+      - .github/workflows/release-pr.yml
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Replaces the computed version
+      dry-run:
+        type: boolean
+  pull_request:
+    paths:
+      - .github/workflows/own-release-pr.yml
+      - .github/workflows/release-pr.yml
+
+permissions:
+  contents: read
+
+jobs:
+  release-pr:
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/release-pr.yml
+    with:
+      version: ${{ inputs.version }}
+      dry-run: ${{ github.event_name == 'pull_request' || inputs.dry-run == true }}
+      first-version: 1.0.0
+      release-files: CHANGELOG.md
+      prepare: pipx run towncrier==26.9.0 build --version "$VERSION" --date "$RELEASE_DATE" --yes
