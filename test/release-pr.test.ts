@@ -124,6 +124,7 @@ describe('next version', () => {
 		['1.4.2', 'release-version 1.4.2 is not higher than 1.4.2, the newest changelog section.'],
 		['1.3.9', 'release-version 1.3.9 is not higher than 1.4.2, the newest changelog section.'],
 		['1.5.0-rc.1', UNSTABLE_VERSION],
+		['1.05.0', UNSTABLE_VERSION],
 		['latest', UNSTABLE_VERSION]
 	])('refuses the version %s', async (version, message) => {
 		expect((await next({ inputs: { 'release-version': version } })).errors).toEqual([message]);

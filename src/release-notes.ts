@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { parse as parseToml } from 'smol-toml';
-import { compare as compareVersions } from 'semver';
+import { compare } from 'semver';
 import { MAX_FRAGMENT_CHARS, sentence } from './fragment';
 import { type GitHub, CheckError, type MergedPulls, isRecord } from './github';
 
@@ -216,6 +216,8 @@ export function tagPrefix(tag: string, version: string): string {
 	if (prefix === '') throw new CheckError(`previous-tag: auto needs a tag prefix such as v; release-tag ${tag} has none.`);
 	return prefix;
 }
+
+export const compareVersions = (a: string, b: string): number => compare(a, b, true);
 
 export function predecessors(tags: readonly string[], prefix: string, version: string): string[] {
 	const stable = !version.includes('-');

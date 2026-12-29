@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
-import { compare as compareVersions } from 'semver';
 import { BREAKING, type CategoryMap } from './fragment';
 import { CheckError, shown } from './github';
-import { changelogSections, parseVersion } from './release-notes';
+import { changelogSections, compareVersions, parseVersion } from './release-notes';
 
 export const UNSTABLE_VERSION = 'release-version must be a stable version such as 1.2.3.';
 export const INVALID_FIRST_VERSION = 'first-version must be a stable version such as 0.1.0.';
@@ -11,7 +10,7 @@ export const PRERELEASE_SECTION = 'The newest changelog section is a prerelease.
 export const INVALID_BRANCH = 'release-branch must be a branch name such as release/next.';
 export const MAX_BODY_CHARS = 60_000;
 
-const STABLE = /^\d+\.\d+\.\d+$/u;
+const STABLE = /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/u;
 const MARKER = /^<!-- release-captain:version (\d+\.\d+\.\d+) -->/u;
 const FRAGMENT = /^[1-9][0-9]*\.([a-z][a-z0-9_-]*)\.md$/u;
 const ENCODED_AT = /&(?:#0*64|#x0*40|commat);?/giu;

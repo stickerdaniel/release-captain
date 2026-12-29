@@ -609,13 +609,15 @@ describe('version gate of release.yml', () => {
 		return { ...result, output: readFileSync(output, 'utf8') };
 	}
 
-	it('releases an untagged version', () => {
+	const released = { tag_name: 'v1.4.0', draft: false, body: '' };
+
+	it('releases a version without a release', () => {
 		expect(gate().output).toBe('release=true\nversion=1.4.0\ntag=v1.4.0\n');
 	});
 
-	it('looks for the tag of its own prefix', () => {
+	it('looks for the release of its own prefix', () => {
 		edit((current) => {
-			current.refs['v1.4.0'] = commit(COMMIT);
+			current.releases = [released];
 		});
 
 		expect(gate({ prefix: 'pkg@' }).output).toBe('release=true\nversion=1.4.0\ntag=pkg@1.4.0\n');
@@ -632,17 +634,25 @@ describe('version gate of release.yml', () => {
 		expect(result.output).toBe('');
 	});
 
-	it('skips a tagged version, so a rerun of all jobs releases nothing', () => {
+	it('skips a released version', () => {
 		edit((current) => {
-			current.refs['v1.4.0'] = commit(COMMIT);
+			current.releases = [released];
 		});
 
 		expect(gate().output).toBe('release=false\n');
 	});
 
-	it('fails on a tag lookup error', () => {
+	it('goes on with a tag that has no release, so a rerun of all jobs completes it', () => {
 		edit((current) => {
-			current.faults.refReadStatus = 502;
+			current.refs['v1.4.0'] = commit(COMMIT);
+		});
+
+		expect(gate().output).toContain('release=true\n');
+	});
+
+	it('fails on a release lookup error', () => {
+		edit((current) => {
+			current.faults.releaseReadStatus = 502;
 		});
 
 		const result = gate();

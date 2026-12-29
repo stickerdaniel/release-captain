@@ -176,7 +176,7 @@ The next run overwrites the release branch, so make changes to the release on th
 
 ## Release without a registry
 
-Use `release.yml` when your release consists only of the tag and the GitHub Release, such as another GitHub Action. On a push to the default branch, it reads the newest version from `changelog` and skips versions already tagged. It composes the release notes, calls `github-release.yml` in `create` mode (marking versions containing `-` as prereleases) and calls `thanks.yml` when `project` is set. The caller job always grants `contents: write` and `pull-requests: write`.
+Use `release.yml` when your release consists only of the tag and the GitHub Release, such as another GitHub Action. On a push to the default branch, it reads the newest version from `changelog` and skips a version that already has a release. It composes the release notes, calls `github-release.yml` in `create` mode (marking versions containing `-` as prereleases) and calls `thanks.yml` when `project` is set. The caller job always grants `contents: write` and `pull-requests: write`.
 
 <details>
 <summary><strong>Workflow</strong></summary>

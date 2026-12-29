@@ -73,9 +73,9 @@ jobs:
           [ -n "$version" ] || skip "$CHANGELOG has no released section yet."
           tag="$TAG_PREFIX$version"
           status=0
-          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" > /dev/null 2> "$RUNNER_TEMP/tag.err" || status=$?
-          [ "$status" -ne 0 ] || skip "$tag is already tagged."
-          grep -q 'HTTP 404' "$RUNNER_TEMP/tag.err" || { cat "$RUNNER_TEMP/tag.err"; fail "Reading the tag $tag failed."; }
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > /dev/null 2> "$RUNNER_TEMP/release.err" || status=$?
+          [ "$status" -ne 0 ] || skip "$tag is already released."
+          grep -q 'HTTP 404' "$RUNNER_TEMP/release.err" || { cat "$RUNNER_TEMP/release.err"; fail "Reading the release $tag failed."; }
           {
             echo "release=true"
             echo "version=$version"

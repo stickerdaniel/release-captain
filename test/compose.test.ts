@@ -309,6 +309,12 @@ describe('predecessor', () => {
 		expect(result.api.count(`/repos/${REPO}/git/matching-refs/tags/v`)).toBe(1);
 	});
 
+	it('compares with a version tag beside a date tag', async () => {
+		const result = await predecessor('2.0.0', 'v2.0.0', ['v1.0.0', 'v2024.01.05']);
+		expect(result.errors).toEqual([]);
+		expect(result.compare).toBe(compareTo('v1.0.0...v2.0.0'));
+	});
+
 	it('omits the compare link for the first release of a family', async () => {
 		const result = await predecessor('1.0.0', 'v1.0.0', ['v1.0.0']);
 		expect(result.errors).toEqual([]);
