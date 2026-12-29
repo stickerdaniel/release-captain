@@ -109,9 +109,10 @@ const CODE = /(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/u;
 const AT = /&(?:#0*64|#x0*40|commat);?|(?<![A-Za-z0-9])@/iu;
 const MENTION = new RegExp(AT, 'giu');
 const AT_IN_URL = /&(?:#0*64|#x0*40|commat);?|@/giu;
-const ESCAPE_OR_CODE = new RegExp(`\\\\.|${CODE.source}`, 'gu');
-const MENTION_OUTSIDE_CODE = new RegExp(`\\\\[^@]|${CODE.source}|https?://[^\\s)]*|${AT.source}`, 'giu');
-const BLOCK_START = /\n(?=[ \t]*(?:\n|$)| {0,3}(?:[-*] +\S|#{1,6} ))/u;
+const MENTION_OUTSIDE_CODE = new RegExp(`\\\\[^@]|${CODE.source}|(?:https?://|www\\.)[^\\s)]*|${AT.source}`, 'giu');
+const CODE_OR_UNCLEAR = new RegExp(`${CODE.source}|(?<unclear>\\\\\`|[<$]|(?:://|www\\.)\\S*\`)`, 'giu');
+const ENTRY_START = /\n(?=[-*] +\S|#{1,6} |[ \t]*\n\S)/u;
+const HTML_BLOCK = /^ {0,3}<[a-z!?/]/imu;
 
 export interface Compare {
 	previous: string;
@@ -144,17 +145,19 @@ export function creditedPullRequests(section: readonly string[], repository: str
 	return linkedPullRequests(credits.join('\n'), repository);
 }
 
-function mayHideCode(block: string): boolean {
-	return block.trim().includes('\n') || block.replace(ESCAPE_OR_CODE, '').includes('<');
+function hasClearCode(entry: string): boolean {
+	const marks = Array.from(entry.matchAll(CODE_OR_UNCLEAR));
+	return !entry.trim().includes('\n') && marks.every((mark) => mark.groups?.unclear === undefined);
 }
 
 export function silenceMentions(markdown: string): string {
+	const html = HTML_BLOCK.test(markdown);
 	return markdown
-		.split(BLOCK_START)
-		.map((block) =>
-			block.replace(mayHideCode(block) ? MENTION : MENTION_OUTSIDE_CODE, (match) => {
+		.split(ENTRY_START)
+		.map((entry) =>
+			entry.replace(!html && hasClearCode(entry) ? MENTION_OUTSIDE_CODE : MENTION, (match) => {
 				if (/^[@&]/u.test(match)) return '@&#8203;';
-				return /^https?:/iu.test(match) ? match.replace(AT_IN_URL, '%40') : match;
+				return /^(?:https?:|www\.)/iu.test(match) ? match.replace(AT_IN_URL, '%40') : match;
 			})
 		)
 		.join('\n');

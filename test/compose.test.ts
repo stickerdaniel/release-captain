@@ -437,6 +437,12 @@ describe('mentions in the changelog text', () => {
 		['a link in brackets', 'Read [https://example.com/@octocat] first.', 'Read [https://example.com/%40octocat] first.'],
 		['a host with an underscore', 'Open https://my_host/@octocat first.', 'Open https://my_host/%40octocat first.'],
 		['an entity in an address', 'Open https://my_host/&#64;octocat first.', 'Open https://my_host/%40octocat first.'],
+		['an address without a scheme', 'Open www.example.com/@octocat now.', 'Open www.example.com/%40octocat now.'],
+		['a backtick in an address', 'Fix https://`a ` @octocat `b`.', 'Fix https://`a ` @&#8203;octocat `b`.'],
+		['a backtick in an address without a scheme', 'Fix www.`a ` @octocat `b`.', 'Fix www.`a ` @&#8203;octocat `b`.'],
+		['an escaped backtick before a code span', 'Fix \\``a ` @octocat `b`.', 'Fix \\``a ` @&#8203;octocat `b`.'],
+		['an address in a code span', 'Run `curl https://x.org/@me`.', 'Run `curl https://x.org/@me`.'],
+		['a formula', 'Fix $`@octocat`$ now.', 'Fix $`@&#8203;octocat`$ now.'],
 		['uneven runs of backticks', 'Fix ``` @octocat ` in the log.', 'Fix ``` @&#8203;octocat ` in the log.'],
 		['a placeholder in a code span', 'Use `@scope/pkg@<version>` now.', 'Use `@scope/pkg@<version>` now.'],
 		['a version and a mail address', 'Install pkg@1.2.3 or ask a@example.com.', 'Install pkg@1.2.3 or ask a@example.com.']
@@ -450,12 +456,23 @@ describe('mentions in the changelog text', () => {
 	it.each([
 		['a line break in a code span', 'Fix `a\n  b` for @octocat, see `c`.', 'Fix `a\n  b` for @&#8203;octocat, see `c`.'],
 		['a line that looks like a heading', 'Fix `a\n  #b` for @octocat, see `c`.', 'Fix `a\n  #b` for @&#8203;octocat, see `c`.'],
+		['a nested entry in an HTML block', '<div>\n  - `@octocat`', '<div>\n  - `@&#8203;octocat`'],
+		['a blank line in an HTML block', '<pre>\n\n  `@octocat`', '<pre>\n\n  `@&#8203;octocat`'],
 		['a line that looks like an entry', 'Fix `a\n      - b` for @octocat, see `c`.', 'Fix `a\n      - b` for @&#8203;octocat, see `c`.']
 	])('silences a login after %s', async (_label, entry, expected) => {
 		const api = new ReleaseGitHub({ repository: REPO, authors: { '4': 'mira-example' } });
 		const root = workspace(`### Features\n\n- ${entry} (${link(4)})\n- Use \`@scope/pkg\`. (${link(4)})`);
 		const { body } = await run({ root, inputs: { 'release-version': '1.0.0', 'release-tag': 'v1.0.0' }, api });
 		expect(body).toContain(`\n- ${expected} (${link(4)} by @mira-example)\n- Use \`@scope/pkg\`. (`);
+	});
+});
+
+describe('an HTML block around the entries', () => {
+	it('silences the logins in code spans too', async () => {
+		const api = new ReleaseGitHub({ repository: REPO, authors: { '4': 'mira-example' } });
+		const root = workspace(`### Features\n\n<div>\n- Use \`@octocat\`. (${link(4)})`);
+		const { body } = await run({ root, inputs: { 'release-version': '1.0.0', 'release-tag': 'v1.0.0' }, api });
+		expect(body).toContain('- Use `@&#8203;octocat`. (');
 	});
 });
 
