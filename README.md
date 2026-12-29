@@ -19,7 +19,7 @@ Every part works on its own. Configure only the parts your repository uses. Pin 
 | [GitHub release](#github-release) | `github-release.yml` | Creates or verifies the tag and publishes the GitHub Release after your publish job |
 | [Contributor thanks](#contributor-thanks) | `thanks.yml` | Posts one comment on each credited pull request of an outside contributor |
 
-The [action file](action.yml) lists every input and output, including the standalone `next-version`, `release-pr-body` and `release-comment` checks.
+The [action file](action.yml) lists every input and output, including the standalone `next-version`, `release-pr-body`, `unreleased-version` (outputs `release`, `version` and `tag`) and `release-comment` checks.
 
 ## Setup
 
@@ -98,7 +98,9 @@ jobs:
     with:
       version: ${{ inputs.version }}
       dry-run: ${{ github.event_name == 'pull_request' || inputs.dry-run == true }}
-      release-files: package.json
+      release-files: |
+        package.json
+        package-lock.json
       prepare: |
         npm version "$VERSION" --no-git-tag-version
         pipx run towncrier==26.9.0 build --version "$VERSION" --date "$RELEASE_DATE" --yes
@@ -125,7 +127,7 @@ Passing `version` replaces the computed version with any stable version higher t
 | Input | Default | Effect |
 | --- | --- | --- |
 | `prepare` | required | Shell command that updates version files and folds the changelog. Receives `VERSION`, `RELEASE_DATE` and a read-only `GH_TOKEN`. |
-| `release-files` | required | Files `prepare` may change or delete besides `changelog` and deleted fragments, one path per line. Changes outside this set fail the job. Pass `CHANGELOG.md` if no other file changes. |
+| `release-files` | required | Files `prepare` may change or delete besides `changelog` and deleted fragments, one path per line. An entry without a matching file is accepted. Changes outside this set fail the job. Pass `CHANGELOG.md` if no other file changes. |
 | `changelog` | `CHANGELOG.md` | Changelog file. |
 | `fragment-directory` | `changelog.d` | Fragment directory. |
 | `fragment-categories` | `""` | Same mapping as `check: fragment`. |
@@ -141,7 +143,7 @@ The next run overwrites the release branch, so make changes to the release on th
 
 ## Release notes
 
-`check: release-notes` checks that `fragment-directory` has no pending fragments and that `changelog` has one non-empty section for `release-version`. The 90-character limit per entry excludes its trailing PR link. With `release-tag` set, it needs `contents: read` and writes the GitHub Release body with category headings, author credits (`by @<login>`), new contributors and an optional compare link. Bug fixes fold into `<details>` when other categories exist and `towncrier.toml` or `pyproject.toml` next to `fragment-directory` defines a `fix` type.
+`check: release-notes` checks that `fragment-directory` has no pending fragments and that `changelog` has one non-empty section for `release-version`. The 90-character limit per entry excludes its trailing PR link. With `release-tag` set, it needs `contents: read` and writes the GitHub Release body with category headings, author credits (`by @<login>`), new contributors and an optional compare link. Logins in the changelog text stay silent in the GitHub Release, so only the author credits are live mentions. Bug fixes fold into `<details>` when other categories exist and `towncrier.toml` or `pyproject.toml` next to `fragment-directory` defines a `fix` type.
 
 <details>
 <summary><strong>Step</strong></summary>
@@ -174,9 +176,16 @@ The next run overwrites the release branch, so make changes to the release on th
 
 </details>
 
+<details>
+<summary><strong>Late fragment</strong></summary>
+
+A pull request that merges between the last update of the release pull request and its merge leaves its fragment behind, and `check: release-notes` stops the release before anything publishes. Move the entry into the section of that version and delete the file in one pull request before the next release pull request merges. That push starts `release.yml` again. A release workflow with another trigger is started by hand.
+
+</details>
+
 ## Release without a registry
 
-Use `release.yml` when your release consists only of the tag and the GitHub Release, such as another GitHub Action. On a push to the default branch, it reads the newest version from `changelog` and skips a version that already has a release. It composes the release notes, calls `github-release.yml` in `create` mode (marking versions containing `-` as prereleases) and calls `thanks.yml` when `project` is set. The caller job always grants `contents: write` and `pull-requests: write`.
+Use `release.yml` when your release consists only of the tag and the GitHub Release, such as another GitHub Action. On a push to the default branch, it releases the newest version of `changelog`, including bracketed headings, unless its tag already names another commit. "Re-run all jobs" completes a release that stopped halfway. It composes the release notes, calls `github-release.yml` in `create` mode (marking versions containing `-` as prereleases) and calls `thanks.yml` when `project` is set. The caller job always grants `contents: write` and `pull-requests: write`.
 
 <details>
 <summary><strong>Workflow</strong></summary>
