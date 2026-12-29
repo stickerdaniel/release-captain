@@ -21,6 +21,7 @@ import {
 	fixHeading,
 	changelogSections,
 	installBlock,
+	parseSha,
 	parseTag,
 	parseVersion,
 	releaseNotes,
@@ -35,6 +36,7 @@ export const MODES = [
 	'release-notes',
 	'next-version',
 	'release-pr-body',
+	'unreleased-version',
 	'release-comment'
 ] as const;
 export type Mode = (typeof MODES)[number];
@@ -246,6 +248,21 @@ function releasePr(inputs: Inputs, runtime: Runtime): Outcome {
 	return errors([], [`The release PR body is in ${notesFile}.`]);
 }
 
+async function unreleased(inputs: Inputs, runtime: Runtime): Promise<Outcome> {
+	const { env } = runtime;
+	const { changelogPath, changelog } = readChangelog(inputs, env);
+	const skip = (reason: string): Outcome => ({ ...errors([], [reason]), outputs: { release: 'false' }, summary: [reason] });
+	const version = changelogSections(changelog)[0]?.version;
+	if (version === undefined) return skip(`${changelogPath} has no version section yet.`);
+	const tag = parseTag(`${inputs['tag-prefix'].trim()}${version}`);
+	const sha = parseSha(env.GITHUB_SHA);
+	const github = new GitHub(env, runtime.fetch);
+	if ((await github.tagExists(tag)) && (await github.compareStatus(tag, sha)) !== 'identical') {
+		return skip(`${tag} already names another commit.`);
+	}
+	return { ...errors([], [`${tag} is ready to be released from ${sha}.`]), outputs: { release: 'true', version, tag } };
+}
+
 async function releaseComment(inputs: Inputs, runtime: Runtime): Promise<Outcome> {
 	const { env, clock } = runtime;
 	const version = parseVersion(inputs['release-version']);
@@ -328,6 +345,8 @@ async function outcome(runtime: Runtime): Promise<Outcome> {
 			return next(inputs, runtime);
 		case 'release-pr-body':
 			return releasePr(inputs, runtime);
+		case 'unreleased-version':
+			return unreleased(inputs, runtime);
 		case 'release-comment':
 			return releaseComment(inputs, runtime);
 	}

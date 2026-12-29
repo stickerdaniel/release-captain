@@ -7,7 +7,7 @@ branding:
 
 inputs:
   check:
-    description: The check to run. fragment, release-notes, next-version, release-pr-body or release-comment.
+    description: The check to run. fragment, release-notes, next-version, release-pr-body, unreleased-version or release-comment.
     required: true
   fragment-directory:
     description: Directory of changelog fragments.
@@ -54,7 +54,7 @@ inputs:
     required: false
     default: ""
   tag-prefix:
-    description: Text before the version in the release tag, such as v or pkg@, for next-version and release-pr-body.
+    description: Text before the version in the release tag, such as v or pkg@, for next-version, release-pr-body and unreleased-version.
     required: false
     default: v
   release-branch:
@@ -84,11 +84,14 @@ inputs:
 
 outputs:
   release:
-    description: true when next-version found a pending changelog fragment, false otherwise.
+    description: true when next-version found a pending changelog fragment, or when unreleased-version found a version to release. false otherwise.
     value: ${{ steps.check.outputs.release }}
   version:
-    description: The version next-version chose.
+    description: The version next-version chose, or unreleased-version found.
     value: ${{ steps.check.outputs.version }}
+  tag:
+    description: The release tag of the version unreleased-version found.
+    value: ${{ steps.check.outputs.tag }}
   pinned:
     description: true when a person set the version next-version chose.
     value: ${{ steps.check.outputs.pinned }}
@@ -110,7 +113,7 @@ runs:
       uses: $/run
       with:
         inputs: ${{ toJSON(inputs) }}
-        token: ${{ (contains(fromJSON('["fragment","next-version","release-comment"]'), inputs.check) || (inputs.check == 'release-notes' && inputs.release-tag != '')) && github.token || '' }}
+        token: ${{ (contains(fromJSON('["fragment","next-version","unreleased-version","release-comment"]'), inputs.check) || (inputs.check == 'release-notes' && inputs.release-tag != '')) && github.token || '' }}
 
     - name: Stage the release notes witness
       id: witness-stage

@@ -57,30 +57,19 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Find the version to release
-        id: version
+      - name: Require the default branch
         env:
-          GH_TOKEN: ${{ github.token }}
-          CHANGELOG: ${{ inputs.changelog }}
-          TAG_PREFIX: ${{ inputs.tag-prefix }}
           DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}
         run: |
-          set -euo pipefail
-          fail() { echo "::error::$1"; exit 1; }
-          skip() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; echo "release=false" >> "$GITHUB_OUTPUT"; exit 0; }
-          [ "$GITHUB_REF" = "$DEFAULT_REF" ] || fail "A release starts from the default branch only."
-          version="$(sed -nE 's/^## ([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?) \(.*\)$/\1/p' "$CHANGELOG" | head -n 1)"
-          [ -n "$version" ] || skip "$CHANGELOG has no released section yet."
-          tag="$TAG_PREFIX$version"
-          status=0
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > /dev/null 2> "$RUNNER_TEMP/release.err" || status=$?
-          [ "$status" -ne 0 ] || skip "$tag is already released."
-          grep -q 'HTTP 404' "$RUNNER_TEMP/release.err" || { cat "$RUNNER_TEMP/release.err"; fail "Reading the release $tag failed."; }
-          {
-            echo "release=true"
-            echo "version=$version"
-            echo "tag=$tag"
-          } >> "$GITHUB_OUTPUT"
+          [ "$GITHUB_REF" = "$DEFAULT_REF" ] || { echo "::error::A release starts from the default branch only."; exit 1; }
+
+      - name: Find the version to release
+        id: version
+        uses: $/
+        with:
+          check: unreleased-version
+          changelog: ${{ inputs.changelog }}
+          tag-prefix: ${{ inputs.tag-prefix }}
 
       - name: Compose the release notes
         id: notes

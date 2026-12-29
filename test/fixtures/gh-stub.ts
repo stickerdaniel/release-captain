@@ -21,7 +21,6 @@ export interface StubState {
 	log: string[];
 	faults: {
 		refReadStatus?: number;
-		releaseReadStatus?: number;
 		createStatus?: number;
 		createLeaves?: GitObject;
 		moveTagAfterReads?: { reads: number; to: GitObject | null };
@@ -100,7 +99,6 @@ function api(): never {
 		finish(0, JSON.stringify(args.includes('--slurp') ? pages : pages.flat()));
 	}
 	if (method === 'GET' && rest.startsWith('releases/tags/')) {
-		if (state.faults.releaseReadStatus !== undefined) httpError(state.faults.releaseReadStatus);
 		const release = state.releases.find((entry) => entry.tag_name === rest.slice('releases/tags/'.length) && !entry.draft);
 		if (release === undefined) finish(1, '', 'gh: Not Found (HTTP 404)\n');
 		finish(0, JSON.stringify(release));

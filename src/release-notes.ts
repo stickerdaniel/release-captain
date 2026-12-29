@@ -63,12 +63,14 @@ export function changelogSections(changelog: string): ChangelogSection[] {
 export function releaseNotes(input: ReleaseNotesInput): ReleaseNotes {
 	const { version, changelogPath, directory } = input;
 	const errors: string[] = [];
-	if (input.pending.length > 0) {
-		errors.push(
-			`${directory} still holds ${input.pending.join(', ')}. Run towncrier build --version ${version} and commit the folded changelog.`
-		);
-	}
 	const sections = changelogSections(input.changelog).filter((section) => section.version === version);
+	if (input.pending.length > 0) {
+		const repair =
+			sections.length === 0
+				? `Run towncrier build --version ${version} and commit the folded changelog.`
+				: `Move each entry into the ${version} section of ${changelogPath} and delete its file.`;
+		errors.push(`${directory} still holds ${input.pending.join(', ')}. ${repair}`);
+	}
 	const section = sections[0]?.rows ?? [];
 	if (sections.length !== 1) {
 		errors.push(`${changelogPath} has ${sections.length} sections "## ${version} (<date>)"; a release needs exactly one.`);
@@ -90,7 +92,7 @@ export function releaseNotes(input: ReleaseNotesInput): ReleaseNotes {
 export const NEEDS_RELEASE_TAG = 'previous-tag and install-template need release-tag.';
 export const INVALID_TAG = 'release-tag and previous-tag must be tag names such as v1.2.3 or pkg@1.2.3.';
 export const INVALID_TEMPLATE = 'install-template must be a repository-relative file such as .github/RELEASE_NOTES_TEMPLATE.md.';
-export const INVALID_SHA = 'previous-tag: auto needs GITHUB_SHA to be the commit of this release.';
+export const INVALID_SHA = 'This check needs GITHUB_SHA to be the commit of this release.';
 export const MISSING_TEMPLATE_HEADING = 'The install template has no `## Install or update` heading.';
 export const BAD_PLACEHOLDER = 'The install template has a placeholder other than $VERSION, ${VERSION} or $$.';
 export const COMPOSE_BUDGET_MS = 180_000;
@@ -103,6 +105,9 @@ const PLACEHOLDER = /\$(?:(\$)|([_A-Za-z][_A-Za-z0-9]*)|\{([_A-Za-z][_A-Za-z0-9]
 const TAG = /^[A-Za-z0-9@][A-Za-z0-9@._+/-]{0,199}$/u;
 const SHA = /^[0-9a-f]{40}$/u;
 const MAX_SEARCH_RESULTS = 100;
+const AT = /&(?:#0*64|#x0*40|commat);?|(?<![A-Za-z0-9])@/giu;
+const CODE_OR_URL = /\\[^@]|(`+)(?!`).*?(?<!`)\1(?!`)|(?<![a-z0-9])https?:\/\/[a-z0-9][^\s)]*/u;
+const AT_OUTSIDE_CODE = new RegExp(`${CODE_OR_URL.source}|${AT.source}`, 'giu');
 
 export interface Compare {
 	previous: string;
@@ -133,6 +138,15 @@ export function linkedPullRequests(section: string, repository: string): string[
 export function creditedPullRequests(section: readonly string[], repository: string): string[] {
 	const credits = entries(section).map((entry) => ATTRIBUTION.exec(sentence(entry))?.[0] ?? '');
 	return linkedPullRequests(credits.join('\n'), repository);
+}
+
+export function silenceMentions(markdown: string): string {
+	return markdown
+		.split('\n')
+		.map((line) =>
+			line.replace(line.includes('<') ? AT : AT_OUTSIDE_CODE, (match) => (/^[@&]/u.test(match) ? '@&#8203;' : match))
+		)
+		.join('\n');
 }
 
 function credit(section: string, repository: string, authors: ReadonlyMap<string, string>) {
@@ -172,7 +186,7 @@ export function compareLine(repository: string, compare: Compare): string {
 }
 
 export function compose(input: Composition): string {
-	const { text, contributors } = credit(input.section.trim(), input.repository, input.authors);
+	const { text, contributors } = credit(silenceMentions(input.section.trim()), input.repository, input.authors);
 	const parts = [layout(text, input.fixHeading)];
 	if (input.install !== undefined) parts.push(input.install);
 	const newcomers = contributors.filter((login) => input.newcomers.has(folded(login)));
@@ -202,6 +216,11 @@ export function isNewcomer(merged: MergedPulls, own: readonly number[], section:
 		own.every((number) => numbers.has(number)) &&
 		[...numbers].every((number) => section.has(number))
 	);
+}
+
+export function parseSha(value: string | undefined): string {
+	if (value === undefined || !SHA.test(value)) throw new CheckError(INVALID_SHA);
+	return value;
 }
 
 export function parseTag(value: string): string {
@@ -313,9 +332,9 @@ async function previous(api: ReleaseApi, request: ReleaseRequest): Promise<strin
 		return tag;
 	}
 	const prefix = tagPrefix(request.releaseTag, request.version);
-	if (request.sha === undefined || !SHA.test(request.sha)) throw new CheckError(INVALID_SHA);
+	const sha = parseSha(request.sha);
 	for (const tag of predecessors(await api.matchingTags(prefix), prefix, request.version)) {
-		const status = await api.compareStatus(tag, request.sha);
+		const status = await api.compareStatus(tag, sha);
 		if (status === 'ahead' || status === 'identical') return tag;
 	}
 	return undefined;

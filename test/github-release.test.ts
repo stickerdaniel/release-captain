@@ -33,6 +33,13 @@ const workflow = read<{ jobs: { release: { steps: Step[] } } }>('.github/workflo
 const action = read<{ outputs: Record<string, { value: string }>; runs: { steps: Step[] } }>('action.yml');
 const plainRelease = read<{ jobs: { notes: Job & { steps: Step[] }; 'github-release': Job; thanks: Job } }>('.github/workflows/release.yml');
 
+const thanks = read<{
+	on: { workflow_call: { inputs: Record<string, unknown> } };
+	concurrency: Record<string, unknown>;
+	jobs: { thanks: Job };
+}>('.github/workflows/thanks.yml');
+const releasePr = read<{ jobs: { prepare: Job; update: Job } }>('.github/workflows/release-pr.yml');
+
 function script(steps: Step[], find: (step: Step) => boolean): string {
 	const run = steps.find(find)?.run;
 	if (run === undefined) throw new Error('A step is missing.');
@@ -43,7 +50,6 @@ const STAGE = script(action.runs.steps, (step) => step.id === 'witness-stage');
 const RECORD = script(action.runs.steps, (step) => step.id === 'witness');
 const CHECK = script(workflow.jobs.release.steps, (step) => step.name === 'Check the inputs');
 const CREATE = script(workflow.jobs.release.steps, (step) => step.name === 'Create the tag and the release');
-const GATE = script(plainRelease.jobs.notes.steps, (step) => step.id === 'version');
 
 const REPO = 'o/r';
 const TAG = 'pkg@1.2.0';
@@ -584,80 +590,18 @@ describe('wiring', () => {
 			}
 		});
 	});
-});
 
-describe('version gate of release.yml', () => {
-	const CHANGELOG = '# Changelog\n\n## 1.4.0 (2026-12-12)\n\n### Features\n\n- A.\n\n## 1.3.0 (2026-12-01)\n\n- B.\n';
-
-	function gate({ prefix = 'v', changelog = CHANGELOG, ref = 'refs/heads/main' } = {}) {
-		writeFileSync(path.join(root, 'CHANGELOG.md'), changelog);
-		edit((current) => {
-			current.repository = 'stickerdaniel/release-captain';
-		});
-		const output = path.join(root, 'gate-output');
-		writeFileSync(output, '');
-		const result = bash(GATE, {
-			RUNNER_TEMP: root,
-			GITHUB_REPOSITORY: 'stickerdaniel/release-captain',
-			GITHUB_OUTPUT: output,
-			GITHUB_STEP_SUMMARY: path.join(root, 'gate-summary'),
-			GITHUB_REF: ref,
-			DEFAULT_REF: 'refs/heads/main',
-			CHANGELOG: 'CHANGELOG.md',
-			TAG_PREFIX: prefix
-		});
-		return { ...result, output: readFileSync(output, 'utf8') };
-	}
-
-	const released = { tag_name: 'v1.4.0', draft: false, body: '' };
-
-	it('releases a version without a release', () => {
-		expect(gate().output).toBe('release=true\nversion=1.4.0\ntag=v1.4.0\n');
+	it('hands every input of thanks.yml to the check, the dry run included', () => {
+		const { on: triggers, concurrency, jobs } = thanks;
+		const passed = Object.values(jobs.thanks.steps?.[0]?.with ?? {});
+		for (const input of Object.keys(triggers.workflow_call.inputs)) expect(passed).toContain(`\${{ inputs.${input} }}`);
+		expect(concurrency).toEqual({ group: 'thanks-${{ inputs.tag }}', 'cancel-in-progress': false, queue: 'max' });
 	});
 
-	it('looks for the release of its own prefix', () => {
-		edit((current) => {
-			current.releases = [released];
-		});
-
-		expect(gate({ prefix: 'pkg@' }).output).toBe('release=true\nversion=1.4.0\ntag=pkg@1.4.0\n');
-	});
-
-	it('skips a changelog without a released version', () => {
-		expect(gate({ changelog: '# Changelog\n' }).output).toBe('release=false\n');
-	});
-
-	it('refuses another branch', () => {
-		const result = gate({ ref: 'refs/heads/topic' });
-
-		expect(result.status).not.toBe(0);
-		expect(result.output).toBe('');
-	});
-
-	it('skips a released version', () => {
-		edit((current) => {
-			current.releases = [released];
-		});
-
-		expect(gate().output).toBe('release=false\n');
-	});
-
-	it('goes on with a tag that has no release, so a rerun of all jobs completes it', () => {
-		edit((current) => {
-			current.refs['v1.4.0'] = commit(COMMIT);
-		});
-
-		expect(gate().output).toContain('release=true\n');
-	});
-
-	it('fails on a release lookup error', () => {
-		edit((current) => {
-			current.faults.releaseReadStatus = 502;
-		});
-
-		const result = gate();
-
-		expect(result.status).not.toBe(0);
-		expect(result.output).toBe('');
+	it('gives write permissions only to the update job of release-pr.yml, which skips a dry run', () => {
+		const { prepare, update } = releasePr.jobs;
+		expect(prepare.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' });
+		expect(update.permissions).toEqual({ contents: 'write', 'pull-requests': 'write' });
+		expect(update.if).toContain('!inputs.dry-run && ');
 	});
 });

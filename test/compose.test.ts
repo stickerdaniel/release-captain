@@ -419,6 +419,30 @@ describe('towncrier config', () => {
 	});
 });
 
+describe('mentions in the changelog text', () => {
+	it.each([
+		['a login', 'Thanks @octocat.', 'Thanks @&#8203;octocat.'],
+		['a team', 'Thanks @github/security.', 'Thanks @&#8203;github/security.'],
+		['an entity', 'Thanks &#64;octocat, &#x40;a, &commat;b.', 'Thanks @&#8203;octocat, @&#8203;a, @&#8203;b.'],
+		['an escaped sign', 'Thanks \\@octocat.', 'Thanks \\@&#8203;octocat.'],
+		['an escaped backtick', 'Thanks \\`@octocat`.', 'Thanks \\`@&#8203;octocat`.'],
+		['an open code span', 'Thanks `@octocat.', 'Thanks `@&#8203;octocat.'],
+		['a code span of two backticks', 'Use ``a ` @scope/pkg``.', 'Use ``a ` @scope/pkg``.'],
+		['a backtick in a tag', '<a title="`">@octocat`</a>', '<a title="`">@&#8203;octocat`</a>'],
+		['a code span', 'Read `@scope/pkg` again.', 'Read `@scope/pkg` again.'],
+		['a link', 'See [this](https://example.com/@octocat) page.', 'See [this](https://example.com/@octocat) page.'],
+		['a bare link', 'See https://example.com/@octocat now.', 'See https://example.com/@octocat now.'],
+		['a link without a host', 'See https://@octocat now.', 'See https://@&#8203;octocat now.'],
+		['text that only looks like a link', 'See xhttps://x/@octocat.', 'See xhttps://x/@&#8203;octocat.'],
+		['a version and a mail address', 'Install pkg@1.2.3 or ask a@example.com.', 'Install pkg@1.2.3 or ask a@example.com.']
+	])('handles %s', async (_label, entry, expected) => {
+		const api = new ReleaseGitHub({ repository: REPO, authors: { '4': 'mira-example' } });
+		const root = workspace(`### Features\n\n- ${entry} (${link(4)})`);
+		const { body } = await run({ root, inputs: { 'release-version': '1.0.0', 'release-tag': 'v1.0.0' }, api });
+		expect(body?.split('\n')[2]).toBe(`- ${expected} (${link(4)} by @mira-example)`);
+	});
+});
+
 describe('install template', () => {
 	const template = (line: string) => `## Install or update\n\n${line}\n`;
 
