@@ -68,7 +68,7 @@ export function releaseNotes(input: ReleaseNotesInput): ReleaseNotes {
 		const repair =
 			sections.length === 0
 				? `Run towncrier build --version ${version} and commit the folded changelog.`
-				: `Move each entry into the ${version} section of ${changelogPath} and delete its file.`;
+				: `Move each entry with its pull request link, as in the other entries, into the ${version} section of ${changelogPath} and delete its file.`;
 		errors.push(`${directory} still holds ${input.pending.join(', ')}. ${repair}`);
 	}
 	const section = sections[0]?.rows ?? [];
@@ -105,9 +105,13 @@ const PLACEHOLDER = /\$(?:(\$)|([_A-Za-z][_A-Za-z0-9]*)|\{([_A-Za-z][_A-Za-z0-9]
 const TAG = /^[A-Za-z0-9@][A-Za-z0-9@._+/-]{0,199}$/u;
 const SHA = /^[0-9a-f]{40}$/u;
 const MAX_SEARCH_RESULTS = 100;
-const AT = /&(?:#0*64|#x0*40|commat);?|(?<![A-Za-z0-9])@/giu;
-const CODE_OR_URL = /\\[^@]|(`+)(?!`).*?(?<!`)\1(?!`)|(?<![a-z0-9])https?:\/\/[a-z0-9][^\s)]*/u;
-const AT_OUTSIDE_CODE = new RegExp(`${CODE_OR_URL.source}|${AT.source}`, 'giu');
+const CODE = /(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/u;
+const AT = /&(?:#0*64|#x0*40|commat);?|(?<![A-Za-z0-9])@/iu;
+const MENTION = new RegExp(AT, 'giu');
+const AT_IN_URL = /&(?:#0*64|#x0*40|commat);?|@/giu;
+const ESCAPE_OR_CODE = new RegExp(`\\\\.|${CODE.source}`, 'gu');
+const MENTION_OUTSIDE_CODE = new RegExp(`\\\\[^@]|${CODE.source}|https?://[^\\s)]*|${AT.source}`, 'giu');
+const BLOCK_START = /\n(?=[ \t]*(?:\n|$)| {0,3}(?:[-*] +\S|#{1,6} ))/u;
 
 export interface Compare {
 	previous: string;
@@ -140,11 +144,18 @@ export function creditedPullRequests(section: readonly string[], repository: str
 	return linkedPullRequests(credits.join('\n'), repository);
 }
 
+function mayHideCode(block: string): boolean {
+	return block.trim().includes('\n') || block.replace(ESCAPE_OR_CODE, '').includes('<');
+}
+
 export function silenceMentions(markdown: string): string {
 	return markdown
-		.split('\n')
-		.map((line) =>
-			line.replace(line.includes('<') ? AT : AT_OUTSIDE_CODE, (match) => (/^[@&]/u.test(match) ? '@&#8203;' : match))
+		.split(BLOCK_START)
+		.map((block) =>
+			block.replace(mayHideCode(block) ? MENTION : MENTION_OUTSIDE_CODE, (match) => {
+				if (/^[@&]/u.test(match)) return '@&#8203;';
+				return /^https?:/iu.test(match) ? match.replace(AT_IN_URL, '%40') : match;
+			})
 		)
 		.join('\n');
 }

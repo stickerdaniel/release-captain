@@ -179,7 +179,7 @@ The next run overwrites the release branch, so make changes to the release on th
 <details>
 <summary><strong>Late fragment</strong></summary>
 
-A pull request that merges between the last update of the release pull request and its merge leaves its fragment behind, and `check: release-notes` stops the release before anything publishes. Move the entry into the section of that version and delete the file in one pull request before the next release pull request merges. That push starts `release.yml` again. A release workflow with another trigger is started by hand.
+A pull request that merges between the last update of the release pull request and its merge leaves its fragment behind, and `check: release-notes` stops the release before anything publishes. Move the entry with its pull request link, as in the other entries, into the section of that version and delete the file in one pull request before the next release pull request merges. That push starts `release.yml` again. A release workflow with another trigger is started by hand.
 
 </details>
 

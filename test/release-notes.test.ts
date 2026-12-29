@@ -54,7 +54,7 @@ describe('release notes', () => {
 	it('fails a fragment left after the fold', async () => {
 		const run = await release('1.0.0', workspace(FOLDED, ['7.fix.md']));
 		expect(run.errors).toEqual([
-			'changelog.d still holds 7.fix.md. Move each entry into the 1.0.0 section of CHANGELOG.md and delete its file.'
+			'changelog.d still holds 7.fix.md. Move each entry with its pull request link, as in the other entries, into the 1.0.0 section of CHANGELOG.md and delete its file.'
 		]);
 	});
 

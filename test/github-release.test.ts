@@ -5,7 +5,10 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import { MISSING_TOKEN } from '../src/github';
+import { MODES } from '../src/main';
 import type { GitObject, StubState } from './fixtures/gh-stub';
+import { runAction } from './fixtures/github';
 
 interface Step {
 	id?: string;
@@ -13,6 +16,7 @@ interface Step {
 	run?: string;
 	uses?: string;
 	if?: string;
+	env?: Record<string, string>;
 	with?: Record<string, unknown>;
 }
 
@@ -555,6 +559,30 @@ describe('wiring', () => {
 		expect(steps.findIndex((step) => step.name === 'Create the tag and the release')).toBe(download + 1);
 	});
 
+	it('hands the token to every check that asks GitHub', async () => {
+		const root = mkdtempSync(path.join(tmpdir(), 'release-captain-token-'));
+		writeFileSync(path.join(root, 'CHANGELOG.md'), '## 1.0.0 (2026-12-12)\n\n- One.\n');
+		const inputs = {
+			'release-version': '1.0.0',
+			'release-tag': 'v1.0.0',
+			'release-entries': '1',
+			'notes-file': 'notes.md',
+			project: 'pkg',
+			'dry-run': 'true'
+		};
+		const needsToken = async (check: string, changed = {}) => {
+			const env = { INPUT_TOKEN: '', GITHUB_WORKSPACE: root, GITHUB_REPOSITORY: REPO, GITHUB_SHA: COMMIT, GITHUB_REF_NAME: 'main' };
+			return (await runAction({ inputs: { ...inputs, check, ...changed }, env })).errors.includes(MISSING_TOKEN);
+		};
+		const token = String(action.runs.steps.find((step) => step.id === 'check')?.with?.token);
+		const always = new Set<string>(JSON.parse(/fromJSON\('([^']*)'\)/u.exec(token)?.[1] ?? '[]'));
+		for (const mode of MODES) {
+			expect(await needsToken(mode), mode).toBe(always.has(mode) || mode === 'release-notes');
+		}
+		expect(token).toContain("(inputs.check == 'release-notes' && inputs.release-tag != '')");
+		expect(await needsToken('release-notes', { 'release-tag': '' })).toBe(false);
+	});
+
 	it('stages, uploads and records the witness only with a notes-artifact', () => {
 		const witness = action.runs.steps.filter((step) => step.id?.startsWith('witness'));
 		expect(witness.map((step) => step.id)).toEqual(['witness-stage', 'witness-upload', 'witness']);
@@ -567,6 +595,28 @@ describe('wiring', () => {
 		expect(action.runs.steps.find((step) => step.id === 'witness')?.run).toContain('sha256sum "$FILE"');
 		expect(action.outputs['notes-artifact-id']?.value).toBe('${{ steps.witness-upload.outputs.artifact-id }}');
 		expect(action.outputs['notes-sha256']?.value).toBe('${{ steps.witness.outputs.sha256 }}');
+	});
+
+	it.each([
+		['refs/heads/main', 0],
+		['refs/heads/topic', 1],
+		['refs/tags/v1.0.0', 1]
+	])('decides on a release from %s', (ref, status) => {
+		const guard = plainRelease.jobs.notes.steps.find((step) => step.name === 'Require the default branch');
+		expect(guard?.env).toEqual({ DEFAULT_REF: 'refs/heads/${{ github.event.repository.default_branch }}' });
+		const run = spawnSync('bash', ['-e', '-c', guard?.run ?? ''], { env: { ...process.env, GITHUB_REF: ref, DEFAULT_REF: 'refs/heads/main' } });
+		expect(run.status).toBe(status);
+	});
+
+	it('looks for the unreleased version of the package before it composes the notes', () => {
+		const { steps } = plainRelease.jobs.notes;
+		const version = steps.findIndex((step) => step.id === 'version');
+		expect(steps[version]?.with).toEqual({
+			check: 'unreleased-version',
+			changelog: '${{ inputs.changelog }}',
+			'tag-prefix': '${{ inputs.tag-prefix }}'
+		});
+		expect(steps[version + 1]).toMatchObject({ id: 'notes', if: "steps.version.outputs.release == 'true'" });
 	});
 
 	it('passes the notes witness and commit of release.yml to github-release.yml', () => {

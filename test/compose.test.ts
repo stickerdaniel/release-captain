@@ -430,16 +430,32 @@ describe('mentions in the changelog text', () => {
 		['a code span of two backticks', 'Use ``a ` @scope/pkg``.', 'Use ``a ` @scope/pkg``.'],
 		['a backtick in a tag', '<a title="`">@octocat`</a>', '<a title="`">@&#8203;octocat`</a>'],
 		['a code span', 'Read `@scope/pkg` again.', 'Read `@scope/pkg` again.'],
-		['a link', 'See [this](https://example.com/@octocat) page.', 'See [this](https://example.com/@octocat) page.'],
-		['a bare link', 'See https://example.com/@octocat now.', 'See https://example.com/@octocat now.'],
-		['a link without a host', 'See https://@octocat now.', 'See https://@&#8203;octocat now.'],
-		['text that only looks like a link', 'See xhttps://x/@octocat.', 'See xhttps://x/@&#8203;octocat.'],
+		['a link', 'See [this](https://example.com/@octocat) page.', 'See [this](https://example.com/%40octocat) page.'],
+		['a bare link', 'See https://example.com/@octocat now.', 'See https://example.com/%40octocat now.'],
+		['a link without a host', 'See https://@octocat now.', 'See https://%40octocat now.'],
+		['text that only looks like a link', 'See xhttps://x/@octocat.', 'See xhttps://x/%40octocat.'],
+		['a link in brackets', 'Read [https://example.com/@octocat] first.', 'Read [https://example.com/%40octocat] first.'],
+		['a host with an underscore', 'Open https://my_host/@octocat first.', 'Open https://my_host/%40octocat first.'],
+		['an entity in an address', 'Open https://my_host/&#64;octocat first.', 'Open https://my_host/%40octocat first.'],
+		['uneven runs of backticks', 'Fix ``` @octocat ` in the log.', 'Fix ``` @&#8203;octocat ` in the log.'],
+		['a placeholder in a code span', 'Use `@scope/pkg@<version>` now.', 'Use `@scope/pkg@<version>` now.'],
 		['a version and a mail address', 'Install pkg@1.2.3 or ask a@example.com.', 'Install pkg@1.2.3 or ask a@example.com.']
 	])('handles %s', async (_label, entry, expected) => {
 		const api = new ReleaseGitHub({ repository: REPO, authors: { '4': 'mira-example' } });
 		const root = workspace(`### Features\n\n- ${entry} (${link(4)})`);
 		const { body } = await run({ root, inputs: { 'release-version': '1.0.0', 'release-tag': 'v1.0.0' }, api });
 		expect(body?.split('\n')[2]).toBe(`- ${expected} (${link(4)} by @mira-example)`);
+	});
+
+	it.each([
+		['a line break in a code span', 'Fix `a\n  b` for @octocat, see `c`.', 'Fix `a\n  b` for @&#8203;octocat, see `c`.'],
+		['a line that looks like a heading', 'Fix `a\n  #b` for @octocat, see `c`.', 'Fix `a\n  #b` for @&#8203;octocat, see `c`.'],
+		['a line that looks like an entry', 'Fix `a\n      - b` for @octocat, see `c`.', 'Fix `a\n      - b` for @&#8203;octocat, see `c`.']
+	])('silences a login after %s', async (_label, entry, expected) => {
+		const api = new ReleaseGitHub({ repository: REPO, authors: { '4': 'mira-example' } });
+		const root = workspace(`### Features\n\n- ${entry} (${link(4)})\n- Use \`@scope/pkg\`. (${link(4)})`);
+		const { body } = await run({ root, inputs: { 'release-version': '1.0.0', 'release-tag': 'v1.0.0' }, api });
+		expect(body).toContain(`\n- ${expected} (${link(4)} by @mira-example)\n- Use \`@scope/pkg\`. (`);
 	});
 });
 
