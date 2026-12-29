@@ -105,7 +105,7 @@ const PLACEHOLDER = /\$(?:(\$)|([_A-Za-z][_A-Za-z0-9]*)|\{([_A-Za-z][_A-Za-z0-9]
 const TAG = /^[A-Za-z0-9@][A-Za-z0-9@._+/-]{0,199}$/u;
 const SHA = /^[0-9a-f]{40}$/u;
 const MAX_SEARCH_RESULTS = 100;
-const CODE = /(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/u;
+const CODE = /(?<!`)(`+)(?!`)[^\n\r]*?(?<!`)\1(?!`)/u;
 const AT = /&(?:#0*64|#x0*40|commat);?|(?<![A-Za-z0-9])@|(?<=&#?[a-z0-9]+)@/iu;
 const MENTION = new RegExp(AT, 'giu');
 const AT_IN_URL = /&(?:#0*64|#x0*40|commat);?|@/giu;
@@ -147,7 +147,7 @@ export function creditedPullRequests(section: readonly string[], repository: str
 
 function hasClearCode(entry: string): boolean {
 	const marks = Array.from(entry.matchAll(CODE_OR_UNCLEAR));
-	return !entry.trim().includes('\n') && marks.every((mark) => mark.groups?.unclear === undefined);
+	return !/[\n\r]/u.test(entry.trim()) && marks.every((mark) => mark.groups?.unclear === undefined);
 }
 
 export function silenceMentions(markdown: string): string {
