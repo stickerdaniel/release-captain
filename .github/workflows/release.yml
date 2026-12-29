@@ -1,0 +1,125 @@
+name: Release
+
+on:
+  workflow_call:
+    inputs:
+      project:
+        description: Name of the project in the comment to contributors. Empty posts no comments.
+        required: false
+        type: string
+        default: ""
+      changelog:
+        description: Changelog file. A new version in its top section starts the release.
+        required: false
+        type: string
+        default: CHANGELOG.md
+      fragment-directory:
+        description: Directory of changelog fragments.
+        required: false
+        type: string
+        default: changelog.d
+      tag-prefix:
+        description: Text before the version in the release tag, such as v or pkg@.
+        required: false
+        type: string
+        default: v
+      install-template:
+        description: The install-template input of the release-notes check.
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+cache-mode: none
+
+concurrency:
+  group: release-captain-${{ inputs.tag-prefix }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  notes:
+    name: Compose the release notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      notes-artifact-id: ${{ steps.notes.outputs.notes-artifact-id }}
+      notes-sha256: ${{ steps.notes.outputs.notes-sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Find the version to release
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGELOG: ${{ inputs.changelog }}
+          TAG_PREFIX: ${{ inputs.tag-prefix }}
+          DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          skip() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; echo "release=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          [ "$GITHUB_REF" = "$DEFAULT_REF" ] || fail "A release starts from the default branch only."
+          version="$(sed -nE 's/^## ([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?) \(.*\)$/\1/p' "$CHANGELOG" | head -n 1)"
+          [ -n "$version" ] || skip "$CHANGELOG has no released section yet."
+          tag="$TAG_PREFIX$version"
+          status=0
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" > /dev/null 2> "$RUNNER_TEMP/tag.err" || status=$?
+          [ "$status" -ne 0 ] || skip "$tag is already tagged."
+          grep -q 'HTTP 404' "$RUNNER_TEMP/tag.err" || { cat "$RUNNER_TEMP/tag.err"; fail "Reading the tag $tag failed."; }
+          {
+            echo "release=true"
+            echo "version=$version"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Compose the release notes
+        id: notes
+        if: steps.version.outputs.release == 'true'
+        uses: $/
+        with:
+          check: release-notes
+          release-version: ${{ steps.version.outputs.version }}
+          release-tag: ${{ steps.version.outputs.tag }}
+          previous-tag: auto
+          changelog: ${{ inputs.changelog }}
+          fragment-directory: ${{ inputs.fragment-directory }}
+          install-template: ${{ inputs.install-template }}
+          notes-file: ${{ runner.temp }}/notes.md
+          notes-artifact: release-notes-${{ steps.version.outputs.version }}
+
+  github-release:
+    needs: notes
+    if: needs.notes.outputs.release == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/github-release.yml
+    with:
+      tag: ${{ needs.notes.outputs.tag }}
+      commit: ${{ github.sha }}
+      mode: create
+      notes-artifact-id: ${{ needs.notes.outputs.notes-artifact-id }}
+      notes-sha256: ${{ needs.notes.outputs.notes-sha256 }}
+      prerelease: ${{ contains(needs.notes.outputs.version, '-') }}
+
+  thanks:
+    needs: [notes, github-release]
+    if: inputs.project != ''
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/thanks.yml
+    with:
+      tag: ${{ needs.notes.outputs.tag }}
+      version: ${{ needs.notes.outputs.version }}
+      project: ${{ inputs.project }}
+      changelog: ${{ inputs.changelog }}
