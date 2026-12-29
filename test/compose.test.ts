@@ -461,6 +461,7 @@ describe('mentions in the changelog text', () => {
 		['a line that looks like a heading', 'Fix `a\n  #b` for @octocat, see `c`.', 'Fix `a\n  #b` for @&#8203;octocat, see `c`.'],
 		['a nested entry in an HTML block', '<div>\n  - `@octocat`', '<div>\n  - `@&#8203;octocat`'],
 		['a blank line in an HTML block', '<pre>\n\n  `@octocat`', '<pre>\n\n  `@&#8203;octocat`'],
+		['a lone carriage return in a code span', 'Fix `a\r- @octocat`.', 'Fix `a\r- @&#8203;octocat`.'],
 		['a line that looks like an entry', 'Fix `a\n      - b` for @octocat, see `c`.', 'Fix `a\n      - b` for @&#8203;octocat, see `c`.']
 	])('silences a login after %s', async (_label, entry, expected) => {
 		const api = new ReleaseGitHub({ repository: REPO, authors: { '4': 'mira-example' } });
