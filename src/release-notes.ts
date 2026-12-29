@@ -105,12 +105,12 @@ const PLACEHOLDER = /\$(?:(\$)|([_A-Za-z][_A-Za-z0-9]*)|\{([_A-Za-z][_A-Za-z0-9]
 const TAG = /^[A-Za-z0-9@][A-Za-z0-9@._+/-]{0,199}$/u;
 const SHA = /^[0-9a-f]{40}$/u;
 const MAX_SEARCH_RESULTS = 100;
-const CODE = /(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/u;
-const AT = /&(?:#0*64|#x0*40|commat);?|(?<![A-Za-z0-9])@/iu;
+const CODE = /(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/u;
+const AT = /&(?:#0*64|#x0*40|commat);?|(?<![A-Za-z0-9])@|(?<=&#?[a-z0-9]+)@/iu;
 const MENTION = new RegExp(AT, 'giu');
 const AT_IN_URL = /&(?:#0*64|#x0*40|commat);?|@/giu;
 const MENTION_OUTSIDE_CODE = new RegExp(`\\\\[^@]|${CODE.source}|(?:https?://|www\\.)[^\\s)]*|${AT.source}`, 'giu');
-const CODE_OR_UNCLEAR = new RegExp(`${CODE.source}|(?<unclear>\\\\\`|[<$]|(?:://|www\\.)\\S*\`)`, 'giu');
+const CODE_OR_UNCLEAR = new RegExp(`${CODE.source}|(?<unclear>\\\\\`|[<$]|(?:://|www\\.)[^ \\t-\\r]*\`)`, 'giu');
 const ENTRY_START = /\n(?=[-*] +\S|#{1,6} |[ \t]*\n\S)/u;
 const HTML_BLOCK = /^ {0,3}<[a-z!?/]/imu;
 
