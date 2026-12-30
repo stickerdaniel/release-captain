@@ -4,12 +4,11 @@ Release Captain is licensed under the Apache License 2.0 in [`LICENSE`](LICENSE)
 
 ## Bundled packages
 
-`run/index.mjs` bundles these packages. Neither ships a NOTICE file.
+`run/index.mjs` bundles this package. It ships no NOTICE file.
 
 | Package | Version | Author | License | License text |
 | --- | --- | --- | --- | --- |
 | [semver](https://github.com/npm/node-semver) | 7.8.6 | Isaac Z. Schlueter and Contributors | ISC | [`licenses/semver-LICENSE.txt`](licenses/semver-LICENSE.txt) |
-| [smol-toml](https://github.com/squirrelchat/smol-toml) | 1.9.1 | Squirrel Chat et al. | BSD-3-Clause | [`licenses/smol-toml-LICENSE.txt`](licenses/smol-toml-LICENSE.txt) |
 
 ## PR Guardrails
 

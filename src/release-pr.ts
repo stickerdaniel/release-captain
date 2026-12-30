@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { BREAKING, type CategoryMap } from './fragment';
+import { BREAKING, type CategoryMap, FRAGMENT } from './fragment';
 import { CheckError, shown } from './github';
 import { changelogSections, compareVersions, parseVersion } from './release-notes';
 
@@ -12,7 +12,6 @@ export const MAX_BODY_CHARS = 60_000;
 
 const STABLE = /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/u;
 const MARKER = /^<!-- release-captain:version (\d+\.\d+\.\d+) -->/u;
-const FRAGMENT = /^[1-9][0-9]*\.([a-z][a-z0-9_-]*)\.md$/u;
 const ENCODED_AT = /&(?:#0*64|#x0*40|commat);?/giu;
 const CREDIT = /\bby @([A-Za-z0-9][A-Za-z0-9-]{0,38})(?![\w/[-])/gu;
 const MENTION = /(?<![A-Za-z0-9])@/gu;
@@ -41,7 +40,7 @@ function fragmentTypes(fragments: readonly string[], categories: CategoryMap): S
 	const known = new Set(categories.values());
 	return new Set(
 		fragments.map((name) => {
-			const type = FRAGMENT.exec(name)?.[1];
+			const type = FRAGMENT.exec(name)?.groups?.type;
 			if (type === undefined || !known.has(type)) {
 				throw new CheckError(
 					`${shown(name)} is not a fragment name. Use <PR number>.<type>.md with a type of ${[...known].sort().join(', ')}.`

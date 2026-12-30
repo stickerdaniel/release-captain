@@ -62,9 +62,9 @@ const codeFiles = (count: number) =>
 	Array.from({ length: count }, (_, index) => changedFile({ ...CODE, filename: `src/module_${index}.py` }));
 
 const missing = (type: string) =>
-	`This pull request needs ${own(type)} with one user-facing sentence. If it already has a fragment of another type, rename that file and edit it. Do not run \`towncrier create\` again: a second run writes a numbered copy such as changelog.d/${NUMBER}.${type}.1.md, which this check rejects.`;
+	`This pull request needs ${own(type)} with one user-facing sentence. If it already has a fragment of another type, rename that file and edit it.`;
 const notText = (path: string) =>
-	`${path} must be a text file ending in a newline, as \`towncrier create\` writes it.`;
+	`${path} must be a text file ending in a newline.`;
 const tooLong = (length: number) =>
 	`${own('feat')} is ${length} characters long; the limit is 90. Keep the sentence to what changes for a user and put the details in the PR description.`;
 
@@ -134,7 +134,7 @@ describe('fragment requirement', () => {
 });
 
 describe('fragment categories', () => {
-	const towncrier = JSON.stringify({ feat: 'added', fix: 'fixed', perf: 'fixed' });
+	const renamed = JSON.stringify({ feat: 'added', fix: 'fixed', perf: 'fixed' });
 	const withBreaking = JSON.stringify({ breaking: 'removal', feat: 'feature' });
 
 	it.each([
@@ -143,12 +143,12 @@ describe('fragment categories', () => {
 		['perf: Cache the parse', 'fixed'],
 		['feat!: Replace the public contract', 'added']
 	])('requires the mapped category for %s', async (title, category) => {
-		expect((await fragment(title, [CODE], { categories: towncrier })).errors).toEqual([missing(category)]);
-		expect((await fragment(title, [CODE, added(own(category))], { categories: towncrier })).exitCode).toBe(0);
+		expect((await fragment(title, [CODE], { categories: renamed })).errors).toEqual([missing(category)]);
+		expect((await fragment(title, [CODE, added(own(category))], { categories: renamed })).exitCode).toBe(0);
 	});
 
 	it.each(['docs: Explain setup', 'docs!: Remove an old workflow'])('needs no fragment for the unmapped %s', async (title) => {
-		expect((await fragment(title, [CODE], { categories: towncrier })).exitCode).toBe(0);
+		expect((await fragment(title, [CODE], { categories: renamed })).exitCode).toBe(0);
 	});
 
 	it.each([
@@ -160,7 +160,7 @@ describe('fragment categories', () => {
 	});
 
 	it('names only the mapped categories for a fragment of another category', async () => {
-		const run = await fragment('feat: Add it', [added(own('added')), added('changelog.d/7.feat.md')], { categories: towncrier });
+		const run = await fragment('feat: Add it', [added(own('added')), added('changelog.d/7.feat.md')], { categories: renamed });
 		expect(run.errors).toEqual([
 			'changelog.d/7.feat.md is not a fragment name. Use changelog.d/<PR number>.<type>.md with a type of added, fixed.'
 		]);
@@ -361,7 +361,7 @@ describe('fragment paths', () => {
 	const run = (files: FileSpec[], pkg = plugin) =>
 		fragment('fix(lint): Keep the rule', files, { paths: `${pkg}/\n`, directory: `${pkg}/changelog.d` });
 	const need = (pkg: string) =>
-		`This pull request needs ${pkg}/changelog.d/${NUMBER}.fix.md with one user-facing sentence. If it already has a fragment of another type, rename that file and edit it. Do not run \`towncrier create\` again: a second run writes a numbered copy such as ${pkg}/changelog.d/${NUMBER}.fix.1.md, which this check rejects.`;
+		`This pull request needs ${pkg}/changelog.d/${NUMBER}.fix.md with one user-facing sentence. If it already has a fragment of another type, rename that file and edit it.`;
 
 	it('keeps the repository-wide requirement when empty', async () => {
 		expect((await fragment('fix: Keep it', [at('apps/web/src/app.ts')], { paths: '' })).errors).toEqual([missing('fix')]);

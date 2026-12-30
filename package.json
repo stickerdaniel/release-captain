@@ -5,11 +5,11 @@
 	"scripts": {
 		"build": "bun build src/index.ts --target=node --minify --outfile=run/index.mjs",
 		"test": "vitest run",
+		"test:towncrier": "TOWNCRIER=latest vitest run test/towncrier.test.ts",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
-		"semver": "7.8.6",
-		"smol-toml": "1.9.1"
+		"semver": "7.8.6"
 	},
 	"devDependencies": {
 		"@types/node": "24.19.5",

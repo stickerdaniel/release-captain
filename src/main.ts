@@ -1,5 +1,6 @@
-import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { fold } from './fold';
 import { checkFragments, isRelativePath, parseCategories, parseDirectory, parsePaths } from './fragment';
 import {
 	type Environment,
@@ -18,7 +19,6 @@ import {
 	INVALID_TEMPLATE,
 	NEEDS_RELEASE_TAG,
 	composeRelease,
-	fixHeading,
 	changelogSections,
 	installBlock,
 	parseSha,
@@ -35,6 +35,7 @@ export const MODES = [
 	'fragment',
 	'release-notes',
 	'next-version',
+	'fold',
 	'release-pr-body',
 	'unreleased-version',
 	'release-comment'
@@ -227,6 +228,24 @@ async function next(inputs: Inputs, runtime: Runtime): Promise<Outcome> {
 	};
 }
 
+function foldChangelog(inputs: Inputs, runtime: Runtime): Outcome {
+	const { workspace, changelogPath, changelog } = readChangelog(inputs, runtime.env);
+	const directory = path.join(workspace, parseDirectory(inputs['fragment-directory']));
+	const names = pendingFragments(workspace, parseDirectory(inputs['fragment-directory']));
+	if (names.length === 0) return errors([], ['The prepare command folded the changelog.']);
+	const folded = fold({
+		changelog,
+		changelogPath,
+		version: parseVersion(inputs['release-version']),
+		date: new Date(runtime.clock.now()).toISOString().slice(0, 10),
+		repository: runtime.env.GITHUB_REPOSITORY ?? '',
+		fragments: names.map((name) => ({ name, text: readFileSync(path.join(directory, name), 'utf8') }))
+	});
+	writeFileSync(path.join(workspace, changelogPath), folded);
+	for (const name of names) rmSync(path.join(directory, name));
+	return errors([], [`${changelogPath} has ${names.length} new changelog fragment(s).`]);
+}
+
 function releasePr(inputs: Inputs, runtime: Runtime): Outcome {
 	const { env } = runtime;
 	const { workspace, changelogPath, changelog } = readChangelog(inputs, env);
@@ -312,7 +331,6 @@ async function release(inputs: Inputs, runtime: Runtime): Promise<Outcome> {
 	}
 	const template = templatePath === '' ? undefined : readOptional(path.join(workspace, templatePath));
 	if (templatePath !== '' && template === undefined) throw new CheckError(MISSING_TEMPLATE);
-	const fix = fixHeading((file) => readOptional(path.join(workspace, file)), directory, changelogPath);
 	const github = new GitHub(runtime.env, runtime.fetch, { clock: runtime.clock, budgetMs: COMPOSE_BUDGET_MS });
 	const composed = await composeRelease(github, {
 		section: result.notes,
@@ -320,8 +338,7 @@ async function release(inputs: Inputs, runtime: Runtime): Promise<Outcome> {
 		releaseTag,
 		previousTag,
 		sha: runtime.env.GITHUB_SHA,
-		install: template === undefined ? undefined : installBlock(template, version),
-		fix
+		install: template === undefined ? undefined : installBlock(template, version)
 	});
 	github.requireTimeLeft();
 	writeFileSync(path.resolve(workspace, notesFile), composed.body);
@@ -343,6 +360,8 @@ async function outcome(runtime: Runtime): Promise<Outcome> {
 			return release(inputs, runtime);
 		case 'next-version':
 			return next(inputs, runtime);
+		case 'fold':
+			return foldChangelog(inputs, runtime);
 		case 'release-pr-body':
 			return releasePr(inputs, runtime);
 		case 'unreleased-version':

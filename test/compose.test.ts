@@ -11,7 +11,6 @@ import {
 	MISSING_TEMPLATE_HEADING,
 	NEEDS_RELEASE_TAG,
 	compose,
-	fixHeading,
 	installBlock,
 	releaseNotes
 } from '../src/release-notes';
@@ -30,7 +29,6 @@ const LOOKUPS: { authors: Record<string, string>; merged: Record<string, number[
 const NEWCOMERS = ['jagajaga', 'arthur-c', 'donejeh', 'shixi-li', 'CodeSmithCeo'];
 const RELEASE_SHA = '06636437cf9f6cdfabc251fe20851a64f14ef461';
 const REPO = 'stickerdaniel/pr-guardrails';
-const TOWNCRIER = readFileSync(path.join(ROOT, 'towncrier.toml'), 'utf8');
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 const link = (number: number) => `[#${number}](https://github.com/${REPO}/pull/${number})`;
@@ -39,15 +37,11 @@ function scratch(): string {
 	return mkdtempSync(path.join(tmpdir(), 'release-captain-compose-'));
 }
 
-function workspace(section: string, version = '1.0.0', files: Record<string, string> = { 'towncrier.toml': TOWNCRIER }): string {
+function workspace(section: string, version = '1.0.0'): string {
 	const root = scratch();
 	mkdirSync(path.join(root, 'changelog.d'));
 	writeFileSync(path.join(root, 'changelog.d/README.md'), 'Fragments go here.\n');
 	writeFileSync(path.join(root, 'CHANGELOG.md'), `# Changelog\n\n## ${version} (2026-12-11)\n\n${section}\n`);
-	for (const [file, text] of Object.entries(files)) {
-		mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-		writeFileSync(path.join(root, file), text);
-	}
 	return root;
 }
 
@@ -106,7 +100,6 @@ describe('linkedin v4.32.0 golden', () => {
 			repository: LINKEDIN_REPO,
 			authors: new Map(Object.entries(LOOKUPS.authors)),
 			newcomers: new Set(NEWCOMERS.map((login) => login.toLowerCase())),
-			fixHeading: 'Bug Fixes',
 			install: installBlock(template, '4.32.0'),
 			compare: { previous: 'v4.31.0', release: 'v4.32.0' }
 		});
@@ -215,7 +208,6 @@ describe('non-fold control', () => {
 				repository,
 				authors: new Map([['20', 'stickerdaniel']]),
 				newcomers: new Set(),
-				fixHeading: 'Bug Fixes',
 				install: undefined,
 				compare: { previous: 'v0.2.0', release: 'v0.2.1' }
 			})
@@ -371,51 +363,6 @@ describe('predecessor', () => {
 		});
 		expect(result.errors).toEqual([message]);
 		expect(result.body).toBeUndefined();
-	});
-});
-
-describe('towncrier config', () => {
-	const read = (files: Record<string, string>) => (file: string) => files[file];
-	const fixType = (name: string) => `\n[[tool.towncrier.type]]\ndirectory = "fix"\nname = "${name}"\n`;
-	const config = (directory: string, filename: string, extra = fixType('Bug Fixes')) =>
-		`[tool.towncrier]\ndirectory = "${directory}"\nfilename = "${filename}"\n${extra}`;
-
-	it.each([
-		['a root towncrier.toml', { 'towncrier.toml': config('changelog.d', 'CHANGELOG.md') }, 'changelog.d', 'CHANGELOG.md', 'towncrier.toml'],
-		['a package towncrier.toml', { 'packages/cli/towncrier.toml': config('changelog.d', 'CHANGELOG.md') }, 'packages/cli/changelog.d', 'packages/cli/CHANGELOG.md', 'packages/cli/towncrier.toml'],
-		['a pyproject.toml with the changelog under docs/', { 'pyproject.toml': `[project]\nname = "x"\n\n${config('changelog.d', 'docs/CHANGELOG.md')}` }, 'changelog.d', 'docs/CHANGELOG.md', 'pyproject.toml'],
-		['towncrier.toml before pyproject.toml', { 'towncrier.toml': config('changelog.d', 'CHANGELOG.md'), 'pyproject.toml': '[tool.towncrier]\n' }, 'changelog.d', 'CHANGELOG.md', 'towncrier.toml']
-	])('reads the fix heading from %s', (_label, files, directory, changelog, source) => {
-		expect(fixHeading(read(files), directory, changelog)).toEqual({ heading: 'Bug Fixes', source });
-	});
-
-	it.each([
-		['no config', {}],
-		['a pyproject.toml without towncrier', { 'pyproject.toml': '[project]\nname = "x"\n' }],
-		['no fix type', { 'towncrier.toml': config('changelog.d', 'CHANGELOG.md', '') }]
-	])('folds nothing with %s', (_label, files) => {
-		expect(fixHeading(read(files), 'changelog.d', 'CHANGELOG.md').heading).toBeUndefined();
-	});
-
-	it.each([
-		['a changelog mismatch', config('changelog.d', 'NEWS.md'), 'towncrier.toml sets filename to NEWS.md, but changelog is CHANGELOG.md.'],
-		['a directory mismatch', config('newsfragments', 'CHANGELOG.md'), 'towncrier.toml sets directory to newsfragments, but fragment-directory is changelog.d.'],
-		['two fix types', config('changelog.d', 'CHANGELOG.md', fixType('Bug Fixes') + fixType('Fixes')), 'towncrier.toml has 2 towncrier types with directory fix; the fold needs one.'],
-		['malformed TOML', '[tool.towncrier\n', 'towncrier.toml is not valid TOML.'],
-		['a towncrier.toml without the table', '[tool.other]\n', 'towncrier.toml has no [tool.towncrier] table.']
-	])('fails on %s', (_label, text, message) => {
-		expect(() => fixHeading(read({ 'towncrier.toml': text }), 'changelog.d', 'CHANGELOG.md')).toThrow(message);
-	});
-
-	it('keeps fixes open in the composed notes without a fix type', async () => {
-		const api = new ReleaseGitHub({ repository: REPO, authors: { '4': 'stickerdaniel', '5': 'stickerdaniel' } });
-		const result = await run({
-			root: workspace(`### Features\n\n- Alpha. (${link(4)})\n\n### Bug Fixes\n\n- Beta. (${link(5)})`, '1.0.0', {}),
-			inputs: { 'release-version': '1.0.0', 'release-tag': 'v1.0.0' },
-			api
-		});
-		expect(result.body).toContain('## Bug Fixes\n\n- Beta.');
-		expect(result.lines).toContain('No towncrier type has directory fix, so no category is folded.');
 	});
 });
 

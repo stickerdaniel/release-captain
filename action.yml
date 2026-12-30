@@ -7,7 +7,7 @@ branding:
 
 inputs:
   check:
-    description: The check to run. fragment, release-notes, next-version, release-pr-body, unreleased-version or release-comment.
+    description: The check to run. fragment, release-notes, next-version, fold, release-pr-body, unreleased-version or release-comment.
     required: true
   fragment-directory:
     description: Directory of changelog fragments.
@@ -22,7 +22,7 @@ inputs:
     required: false
     default: ""
   release-version:
-    description: Version the release-notes and release-pr-body checks read from the changelog, such as 1.2.3. For next-version, a version that replaces the computed one.
+    description: Version the release-notes and release-pr-body checks read from the changelog, and the fold check adds to it, such as 1.2.3. For next-version, a version that replaces the computed one.
     required: false
     default: ""
   changelog:
