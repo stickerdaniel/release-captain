@@ -23,6 +23,11 @@ on:
         description: notes-sha256 output of the release-notes step.
         required: true
         type: string
+      files-artifact-id:
+        description: Id of one artifact. Its files are attached before the release is published.
+        required: false
+        type: string
+        default: ''
       latest:
         description: auto leaves the latest badge to GitHub; true or false sets it.
         required: false
@@ -41,7 +46,7 @@ jobs:
   release:
     name: Create the ${{ inputs.tag }} release
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -50,6 +55,7 @@ jobs:
       MODE: ${{ inputs.mode }}
       NOTES_ARTIFACT_ID: ${{ inputs.notes-artifact-id }}
       NOTES_SHA256: ${{ inputs.notes-sha256 }}
+      FILES_ARTIFACT_ID: ${{ inputs.files-artifact-id }}
       LATEST: ${{ inputs.latest }}
       PRERELEASE: ${{ inputs.prerelease }}
     steps:
@@ -63,6 +69,7 @@ jobs:
           [[ "$MODE" == create || "$MODE" == verify ]] || fail "mode must be create or verify."
           [[ "$NOTES_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] || fail "notes-artifact-id must be one artifact id."
           [[ "$NOTES_SHA256" =~ ^[0-9a-f]{64}$ ]] || fail "notes-sha256 must be a sha256 digest."
+          [[ -z "$FILES_ARTIFACT_ID" || "$FILES_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] || fail "files-artifact-id must be one artifact id."
           [[ "$LATEST" == auto || "$LATEST" == true || "$LATEST" == false ]] || fail "latest must be auto, true or false."
           [[ "$PRERELEASE" == true || "$PRERELEASE" == false ]] || fail "prerelease must be true or false."
           [[ "$PRERELEASE" != true || "$LATEST" != true ]] || fail "A prerelease cannot be the latest release."
@@ -71,6 +78,12 @@ jobs:
         with:
           artifact-ids: ${{ inputs.notes-artifact-id }}
           path: ${{ runner.temp }}/notes
+
+      - if: inputs.files-artifact-id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.files-artifact-id }}
+          path: ${{ runner.temp }}/files
 
       - name: Create the tag and the release
         run: |
@@ -83,6 +96,22 @@ jobs:
           [[ ${#files[@]} -eq 1 && "${files[0]}" == "$notes" && -f "$notes" && ! -L "$notes" ]] ||
             fail "The notes artifact must hold exactly one regular file, notes.md."
           [ "$(sha256sum "$notes" | cut -d' ' -f1)" = "$NOTES_SHA256" ] || fail "notes.md is not the release notes the producer recorded."
+
+          assets=()
+          if [ -n "$FILES_ARTIFACT_ID" ]; then
+            assets=("$RUNNER_TEMP"/files/*)
+            [ ${#assets[@]} -gt 0 ] || fail "The files artifact is empty."
+            for asset in "${assets[@]}"; do
+              name="${asset##*/}"
+              [[ -f "$asset" && ! -L "$asset" && "$name" =~ ^[A-Za-z0-9]([A-Za-z0-9._+-]*[A-Za-z0-9])?$ && "$name" != *..* ]] ||
+                fail "The files artifact must hold regular files at its top level, with names of letters, digits and . _ + - such as pkg-1.2.3.tgz."
+            done
+            (cd "$RUNNER_TEMP/files" && sha256sum -- *) | sort > "$RUNNER_TEMP/files.txt"
+          fi
+          has_files() {
+            [ -z "$FILES_ARTIFACT_ID" ] ||
+              jq -r '.assets[] | "\(.digest // "" | ltrimstr("sha256:"))  \(.name)"' "$1" | sort | cmp -s - "$RUNNER_TEMP/files.txt"
+          }
 
           resolve_tag() {
             local status=0 type sha depth=0
@@ -133,21 +162,37 @@ jobs:
           jq --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)]' "$RUNNER_TEMP/pages.json" > "$RUNNER_TEMP/matches.json"
           if [ "$(jq '[.[] | select(.draft | not)] | length' "$RUNNER_TEMP/matches.json")" -gt 0 ]; then
             echo "$TAG already has a release"
-            published="$(jq -j '[.[] | select(.draft | not)][0].body // ""' "$RUNNER_TEMP/matches.json" | sha256sum | cut -d' ' -f1)"
+            jq '[.[] | select(.draft | not)][0]' "$RUNNER_TEMP/matches.json" > "$RUNNER_TEMP/release.json"
+            published="$(jq -j '.body // ""' "$RUNNER_TEMP/release.json" | sha256sum | cut -d' ' -f1)"
             [ "$published" = "$NOTES_SHA256" ] || echo "::warning::The $TAG release body has sha256 $published, the notes of this run $NOTES_SHA256."
+            has_files "$RUNNER_TEMP/release.json" || fail "The files of the published $TAG release differ from the files artifact."
             exit 0
           fi
           [ "$(jq length "$RUNNER_TEMP/matches.json")" -eq 0 ] ||
-            fail "A draft release for $TAG exists. Publish or delete it by hand, then rerun the failed jobs."
+            fail "A draft release for $TAG exists. Delete it, then rerun the failed jobs."
 
           require_tag " before the release"
           args=(--verify-tag --title "$TAG" --notes-file "$notes" --prerelease="$PRERELEASE")
-          [ "$LATEST" = auto ] || args+=(--latest="$LATEST")
-          gh release create "$TAG" "${args[@]}"
+          latest=()
+          [ "$LATEST" = auto ] || latest=(--latest="$LATEST")
+          if [ -z "$FILES_ARTIFACT_ID" ]; then
+            gh release create "$TAG" "${args[@]}" "${latest[@]}"
+          else
+            drop_draft() {
+              [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null)" != true ] || gh release delete "$TAG" --yes
+            }
+            trap drop_draft EXIT
+            gh release create "$TAG" "${args[@]}" --draft "${assets[@]}"
+            gh release view "$TAG" --json assets > "$RUNNER_TEMP/draft.json"
+            has_files "$RUNNER_TEMP/draft.json" || fail "The files of the $TAG draft differ from the files artifact."
+            require_tag " before the draft is published"
+            gh release edit "$TAG" --draft=false "${latest[@]}"
+            trap - EXIT
+          fi
 
           require_tag " after the release"
           gh api "repos/$GH_REPO/releases/tags/$TAG" > "$RUNNER_TEMP/release.json" || fail "Reading the new $TAG release failed."
           [ "$(jq -r .draft "$RUNNER_TEMP/release.json")" = false ] || fail "The new $TAG release is a draft."
           [ "$(jq -j '.body // ""' "$RUNNER_TEMP/release.json" | sha256sum | cut -d' ' -f1)" = "$NOTES_SHA256" ] ||
             fail "The new $TAG release body differs from the recorded notes."
-          echo "Released $TAG at $COMMIT with notes sha256 $NOTES_SHA256." >> "$GITHUB_STEP_SUMMARY"
+          echo "Released $TAG at $COMMIT with notes sha256 $NOTES_SHA256 and ${#assets[@]} files." >> "$GITHUB_STEP_SUMMARY"

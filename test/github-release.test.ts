@@ -72,6 +72,8 @@ type Layout = Record<string, string | { symlinkTo: string }>;
 
 interface Options {
 	layout?: (bytes: Buffer) => Layout;
+	files?: Layout;
+	filesArtifactId?: string;
 	mode?: string;
 	latest?: string;
 	prerelease?: string;
@@ -160,23 +162,28 @@ function release(witness: Pick<Witness, 'artifactId' | 'sha256'>, options: Optio
 		MODE: options.mode ?? 'create',
 		NOTES_ARTIFACT_ID: witness.artifactId,
 		NOTES_SHA256: witness.sha256,
+		FILES_ARTIFACT_ID: options.filesArtifactId ?? (options.files === undefined ? '' : '2000'),
 		LATEST: options.latest ?? 'auto',
 		PRERELEASE: options.prerelease ?? 'false'
 	};
 	const checked = bash(CHECK, environment);
 	if (checked.status !== 0) return checked;
 	downloads.push(witness.artifactId);
-	mkdirSync(path.join(temp, 'notes'));
 	const bytes = store.get(witness.artifactId);
-	if (bytes !== undefined) {
-		const layout = options.layout?.(bytes) ?? { 'notes.md': bytes.toString('utf8') };
-		for (const [name, content] of Object.entries(layout)) {
-			const target = path.join(temp, 'notes', name);
-			if (typeof content === 'string') writeFileSync(target, content);
-			else symlinkSync(path.join(temp, content.symlinkTo), target);
-		}
-	}
+	const notes = bytes === undefined ? {} : (options.layout?.(bytes) ?? { 'notes.md': bytes.toString('utf8') });
+	unpack(temp, 'notes', notes);
+	if (options.files !== undefined) unpack(temp, 'files', options.files);
 	return bash(CREATE, environment);
+}
+
+function unpack(temp: string, folder: string, layout: Layout) {
+	mkdirSync(path.join(temp, folder));
+	for (const [name, content] of Object.entries(layout)) {
+		const target = path.join(temp, folder, name);
+		mkdirSync(path.dirname(target), { recursive: true });
+		if (typeof content === 'string') writeFileSync(target, content);
+		else symlinkSync(path.join(temp, content.symlinkTo), target);
+	}
 }
 
 const releases = () => state().releases;
@@ -488,6 +495,98 @@ describe('existing releases', () => {
 	});
 });
 
+describe('files', () => {
+	const files = { 'pkg-1.2.0.tgz': 'one', 'SHA256SUMS': 'two', 'pkg_1.2.0+linux.deb': 'three' };
+	const attached = (layout: Record<string, string>) => Object.entries(layout).map(([name, text]) => ({ name, digest: `sha256:${sha256(text)}` }));
+
+	it('attaches every file of the artifact', () => {
+		const result = release(produce(NOTES, 1), { files });
+
+		expect(result.status, result.stdout + result.stderr).toBe(0);
+		expect(releases()).toHaveLength(1);
+		expect(releases()[0]).toMatchObject({ draft: false, body: NOTES });
+		expect(releases()[0]?.assets).toHaveLength(3);
+		expect(releases()[0]?.assets).toEqual(expect.arrayContaining(attached(files)));
+	});
+
+	it.each<[string, Layout]>([
+		['no file', {}],
+		['a folder', { 'dist/pkg.tgz': 'one' }],
+		['a hidden file', { 'pkg.tgz': 'one', '.env': 'x' }],
+		['a symlink', { '../real.tgz': 'one', 'pkg.tgz': { symlinkTo: 'real.tgz' } }],
+		['a name with a label', { 'pkg.tgz#Package': 'one' }],
+		['a name with a pattern', { 'pkg-*.tgz': 'one' }],
+		['a name with a space', { 'my pkg.tgz': 'one' }]
+	])('refuses an artifact with %s before the tag', (_, layout) => {
+		const result = release(produce(NOTES, 1), { files: layout });
+
+		expect(result.status).not.toBe(0);
+		expect(result.stdout).toContain('::error::The files artifact');
+		expect(state().log).toEqual([]);
+	});
+
+	it('publishes the draft after the upload, with the latest badge', () => {
+		const result = release(produce(NOTES, 1), { files, latest: 'false' });
+
+		expect(result.status, result.stdout + result.stderr).toBe(0);
+		expect(state().log.filter((call) => /^release (?:create|edit)/u.test(call))).toEqual([
+			expect.stringMatching(/ --draft .*SHA256SUMS/u),
+			`release edit ${TAG} --draft=false --latest=false`
+		]);
+		expect(releases()[0]).toMatchObject({ draft: false, latest: 'false' });
+	});
+
+	it.each<[string, StubState['faults']]>([
+		['a file is stored with other bytes', { storedFile: 'half' }],
+		['an upload fails', { uploadFails: true }],
+		['the publication fails', { releaseEditFails: 'before' }],
+		['the tag moves', { moveTagOnRelease: commit(OTHER) }]
+	])('publishes nothing and leaves no draft when %s', (_, faults) => {
+		edit((current) => {
+			current.faults = faults;
+		});
+
+		const result = release(produce(NOTES, 1), { files });
+
+		expect(result.status).not.toBe(0);
+		expect(creates()).toHaveLength(1);
+		expect(releases()).toEqual([]);
+	});
+
+	it('keeps a release that GitHub published with an error', () => {
+		const witness = produce(NOTES, 1);
+		edit((current) => {
+			current.faults.releaseEditFails = 'after';
+		});
+
+		const first = release(witness, { files });
+		const again = release(witness, { files });
+
+		expect(first.status).not.toBe(0);
+		expect(releases()).toMatchObject([{ tag_name: TAG, draft: false }]);
+		expect(again.status, again.stdout + again.stderr).toBe(0);
+		expect(creates()).toHaveLength(1);
+	});
+
+	it.each([
+		['passes on a published release with the same files', files, 0],
+		['fails on a published release with other bytes', { ...files, SHA256SUMS: 'other' }, 1],
+		['fails on a published release with a file less', { SHA256SUMS: 'two' }, 1]
+	])('%s', (_, published, status) => {
+		edit((current) => {
+			current.refs[TAG] = commit(COMMIT);
+			current.releases = [{ tag_name: TAG, draft: false, body: NOTES, assets: attached(published) }];
+		});
+
+		const result = release(produce(NOTES, 1), { files });
+
+		expect(result.status, result.stdout + result.stderr).toBe(status);
+		expect(result.stdout.includes(`::error::The files of the published ${TAG} release differ`)).toBe(status === 1);
+		expect(creates()).toEqual([]);
+		expect(releases()).toHaveLength(1);
+	});
+});
+
 describe('inputs and transport', () => {
 	it.each([
 		['an empty artifact id', { artifactId: '' }],
@@ -506,6 +605,7 @@ describe('inputs and transport', () => {
 		['a short commit', { commit: 'abc' }],
 		['a tag with ..', { tag: 'v1..2' }],
 		['an unknown mode', { mode: 'replace' }],
+		['two file artifact ids', { filesArtifactId: '2000,2001' }],
 		['an unknown latest', { latest: 'yes' }],
 		['a latest prerelease', { latest: 'true', prerelease: 'true' }]
 	])('fails before the download on %s', (_, options) => {
@@ -548,15 +648,19 @@ describe('inputs and transport', () => {
 });
 
 describe('wiring', () => {
-	it('checks the inputs, then downloads exactly the notes artifact id, then releases', () => {
-		const steps = workflow.jobs.release.steps;
-		const download = steps.findIndex((step) => step.uses?.startsWith('actions/download-artifact@'));
-		expect(steps[download]).toMatchObject({
-			uses: 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333',
-			with: { 'artifact-ids': '${{ inputs.notes-artifact-id }}', path: '${{ runner.temp }}/notes' }
+	it('checks the inputs, then downloads exactly the two artifact ids, then releases', () => {
+		const [check, notes, files, create, ...rest] = workflow.jobs.release.steps;
+		const download = { uses: 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333' };
+
+		expect(check?.name).toBe('Check the inputs');
+		expect(notes).toEqual({ ...download, with: { 'artifact-ids': '${{ inputs.notes-artifact-id }}', path: '${{ runner.temp }}/notes' } });
+		expect(files).toEqual({
+			...download,
+			if: "inputs.files-artifact-id != ''",
+			with: { 'artifact-ids': '${{ inputs.files-artifact-id }}', path: '${{ runner.temp }}/files' }
 		});
-		expect(steps.findIndex((step) => step.name === 'Check the inputs')).toBe(download - 1);
-		expect(steps.findIndex((step) => step.name === 'Create the tag and the release')).toBe(download + 1);
+		expect(create?.name).toBe('Create the tag and the release');
+		expect(rest).toEqual([]);
 	});
 
 	it('hands the token to every check that asks GitHub', async () => {
