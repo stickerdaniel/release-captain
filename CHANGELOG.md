@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 (2026-12-30)
+
+### Features
+
+- Write the changelog without towncrier or Python in your project. ([#6](https://github.com/stickerdaniel/release-captain/pull/6))
+
+
 ## 1.0.0 (2026-12-29)
 
 ### Features
