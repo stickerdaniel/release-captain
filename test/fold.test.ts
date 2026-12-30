@@ -50,7 +50,7 @@ const SECTION = [
 
 describe('fold', () => {
 	it.each([
-		['above the newest release', `# Changelog\n\nAll releases.\n\n${OLDER}`, `# Changelog\n\nAll releases.\n\n${SECTION}\n\n${OLDER}`],
+		['above the newest release', `# Changelog\n\nAll releases.\n\n${OLDER}`, `# Changelog\n\nAll releases.\n\n${SECTION}\n${OLDER}`],
 		['below the text of a new changelog', '# Changelog\n', `# Changelog\n\n${SECTION}`]
 	])('adds the release %s and deletes the fragments', async (_label, before, after) => {
 		const run = await fold(before);
@@ -62,14 +62,14 @@ describe('fold', () => {
 	it('puts the highlights above the entries and deletes their file', async () => {
 		const run = await fold(`# Changelog\n\n${OLDER}`, { '7.fix.md': 'One.\n' }, 'highlights.md');
 		expect(run.changelog).toBe(
-			`# Changelog\n\n## 1.1.0 (2026-12-30)\n\n### Highlights\n\n- **Faster.** One image takes 20 ms.\n\n### Bug Fixes\n\n- One. ${link(7)}\n\n\n${OLDER}`
+			`# Changelog\n\n## 1.1.0 (2026-12-30)\n\n### Highlights\n\n- **Faster.** One image takes 20 ms.\n\n### Bug Fixes\n\n- One. ${link(7)}\n\n${OLDER}`
 		);
 		expect(run.root).toEqual(['CHANGELOG.md', 'changelog.d']);
 	});
 
 	it.each(['', 'missing.md'])('takes no highlights from %j', async (highlights) => {
 		const run = await fold(`# Changelog\n\n${OLDER}`, FRAGMENTS, highlights);
-		expect(run.changelog).toBe(`# Changelog\n\n${SECTION}\n\n${OLDER}`);
+		expect(run.changelog).toBe(`# Changelog\n\n${SECTION}\n${OLDER}`);
 		expect(run.root).toEqual(['CHANGELOG.md', 'changelog.d', 'highlights.md']);
 	});
 
