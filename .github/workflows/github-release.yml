@@ -165,7 +165,7 @@ jobs:
             jq '[.[] | select(.draft | not)][0]' "$RUNNER_TEMP/matches.json" > "$RUNNER_TEMP/release.json"
             published="$(jq -j '.body // ""' "$RUNNER_TEMP/release.json" | sha256sum | cut -d' ' -f1)"
             [ "$published" = "$NOTES_SHA256" ] || echo "::warning::The $TAG release body has sha256 $published, the notes of this run $NOTES_SHA256."
-            has_files "$RUNNER_TEMP/release.json" || echo "::warning::The files of the $TAG release differ from the files of this run."
+            has_files "$RUNNER_TEMP/release.json" || fail "The files of the published $TAG release differ from the files artifact."
             exit 0
           fi
           [ "$(jq length "$RUNNER_TEMP/matches.json")" -eq 0 ] ||
@@ -173,13 +173,26 @@ jobs:
 
           require_tag " before the release"
           args=(--verify-tag --title "$TAG" --notes-file "$notes" --prerelease="$PRERELEASE")
-          [ "$LATEST" = auto ] || args+=(--latest="$LATEST")
-          gh release create "$TAG" "${args[@]}" "${assets[@]}"
+          latest=()
+          [ "$LATEST" = auto ] || latest=(--latest="$LATEST")
+          if [ -z "$FILES_ARTIFACT_ID" ]; then
+            gh release create "$TAG" "${args[@]}" "${latest[@]}"
+          else
+            drop_draft() {
+              [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null)" != true ] || gh release delete "$TAG" --yes
+            }
+            trap drop_draft EXIT
+            gh release create "$TAG" "${args[@]}" --draft "${assets[@]}"
+            gh release view "$TAG" --json assets > "$RUNNER_TEMP/draft.json"
+            has_files "$RUNNER_TEMP/draft.json" || fail "The files of the $TAG draft differ from the files artifact."
+            require_tag " before the draft is published"
+            gh release edit "$TAG" --draft=false "${latest[@]}"
+            trap - EXIT
+          fi
 
           require_tag " after the release"
           gh api "repos/$GH_REPO/releases/tags/$TAG" > "$RUNNER_TEMP/release.json" || fail "Reading the new $TAG release failed."
           [ "$(jq -r .draft "$RUNNER_TEMP/release.json")" = false ] || fail "The new $TAG release is a draft."
           [ "$(jq -j '.body // ""' "$RUNNER_TEMP/release.json" | sha256sum | cut -d' ' -f1)" = "$NOTES_SHA256" ] ||
             fail "The new $TAG release body differs from the recorded notes."
-          has_files "$RUNNER_TEMP/release.json" || fail "The files of the new $TAG release differ from the files artifact."
           echo "Released $TAG at $COMMIT with notes sha256 $NOTES_SHA256 and ${#assets[@]} files." >> "$GITHUB_STEP_SUMMARY"

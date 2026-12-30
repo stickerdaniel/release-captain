@@ -32,6 +32,8 @@ export interface StubState {
 		releaseCreateFails?: boolean;
 		storedBody?: string;
 		storedFile?: string;
+		uploadFails?: boolean;
+		releaseEditFails?: boolean;
 	};
 	reads: number;
 }
@@ -118,7 +120,7 @@ function releaseCreate(): never {
 	const option = (name: string) => args.find((arg) => arg.startsWith(`${name}=`))?.slice(name.length + 1);
 	const release: StubRelease = {
 		tag_name: tag,
-		draft: false,
+		draft: args.includes('--draft'),
 		body: state.faults.storedBody ?? readFileSync(String(notes), 'utf8'),
 		prerelease: option('--prerelease') === 'true'
 	};
@@ -132,6 +134,7 @@ function releaseCreate(): never {
 		}));
 	}
 	state.releases.unshift(release);
+	if (state.faults.uploadFails) finish(1, '', 'HTTP 502: upload failed\n');
 	const moved = state.faults.moveTagOnRelease;
 	if (moved !== undefined) {
 		if (moved === null) delete state.refs[tag];
@@ -140,6 +143,33 @@ function releaseCreate(): never {
 	finish(0, `https://github.com/${state.repository}/releases/tag/${tag}\n`);
 }
 
+function named(): StubRelease {
+	return state.releases.find((release) => release.tag_name === args[2]) ?? finish(1, '', 'release not found\n');
+}
+
+function releaseView(): never {
+	const { draft, assets = [] } = named();
+	finish(0, args.includes('--jq') ? `${draft}\n` : JSON.stringify({ assets }));
+}
+
+function releaseEdit(): never {
+	const release = named();
+	if (state.faults.releaseEditFails) finish(1, '', 'HTTP 500: release edit failed\n');
+	if (args.includes('--draft=false')) release.draft = false;
+	const latest = args.find((arg) => arg.startsWith('--latest='))?.slice('--latest='.length);
+	if (latest !== undefined) release.latest = latest;
+	finish(0, `https://github.com/${state.repository}/releases/tag/${args[2]}\n`);
+}
+
+function releaseDelete(): never {
+	const release = named();
+	state.releases = state.releases.filter((entry) => entry !== release);
+	finish(0);
+}
+
 if (args[0] === 'api') api();
+if (args[0] === 'release' && args[1] === 'view') releaseView();
+if (args[0] === 'release' && args[1] === 'edit') releaseEdit();
+if (args[0] === 'release' && args[1] === 'delete') releaseDelete();
 if (args[0] === 'release' && args[1] === 'create') releaseCreate();
 finish(2, '', `unexpected gh call: ${args.join(' ')}\n`);

@@ -525,22 +525,39 @@ describe('files', () => {
 		expect(state().log).toEqual([]);
 	});
 
-	it('fails when GitHub stores a file with other bytes', () => {
+	it('publishes the draft after the upload, with the latest badge', () => {
+		const result = release(produce(NOTES, 1), { files, latest: 'false' });
+
+		expect(result.status, result.stdout + result.stderr).toBe(0);
+		expect(state().log.filter((call) => /^release (?:create|edit)/u.test(call))).toEqual([
+			expect.stringMatching(/ --draft .*SHA256SUMS/u),
+			`release edit ${TAG} --draft=false --latest=false`
+		]);
+		expect(releases()[0]).toMatchObject({ draft: false, latest: 'false' });
+	});
+
+	it.each<[string, StubState['faults']]>([
+		['a file is stored with other bytes', { storedFile: 'half' }],
+		['an upload fails', { uploadFails: true }],
+		['the publication fails', { releaseEditFails: true }],
+		['the tag moves', { moveTagOnRelease: commit(OTHER) }]
+	])('publishes nothing and leaves no draft when %s', (_, faults) => {
 		edit((current) => {
-			current.faults.storedFile = 'half';
+			current.faults = faults;
 		});
 
 		const result = release(produce(NOTES, 1), { files });
 
 		expect(result.status).not.toBe(0);
-		expect(result.stdout).toContain(`::error::The files of the new ${TAG} release differ from the files artifact.`);
+		expect(creates()).toHaveLength(1);
+		expect(releases()).toEqual([]);
 	});
 
 	it.each([
-		['the same files', files, false],
-		['other bytes', { ...files, SHA256SUMS: 'other' }, true],
-		['a file less', { SHA256SUMS: 'two' }, true]
-	])('keeps a published release with %s', (_, published, warns) => {
+		['passes on a published release with the same files', files, 0],
+		['fails on a published release with other bytes', { ...files, SHA256SUMS: 'other' }, 1],
+		['fails on a published release with a file less', { SHA256SUMS: 'two' }, 1]
+	])('%s', (_, published, status) => {
 		edit((current) => {
 			current.refs[TAG] = commit(COMMIT);
 			current.releases = [{ tag_name: TAG, draft: false, body: NOTES, assets: attached(published) }];
@@ -548,9 +565,10 @@ describe('files', () => {
 
 		const result = release(produce(NOTES, 1), { files });
 
-		expect(result.status, result.stdout + result.stderr).toBe(0);
-		expect(result.stdout.includes(`::warning::The files of the ${TAG} release differ`)).toBe(warns);
+		expect(result.status, result.stdout + result.stderr).toBe(status);
+		expect(result.stdout.includes(`::error::The files of the published ${TAG} release differ`)).toBe(status === 1);
 		expect(creates()).toEqual([]);
+		expect(releases()).toHaveLength(1);
 	});
 });
 
