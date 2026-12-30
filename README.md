@@ -8,9 +8,8 @@ GitHub Action that turns changelog files into a release pull request, creates th
 
 ## Setup
 
-1. Copy [`towncrier.toml`](towncrier.toml) to the repository root and set your repository in `issue_format`.
-2. Add `<!-- towncrier release notes start -->` to `CHANGELOG.md` above existing sections.
-3. Enable "Allow GitHub Actions to create and approve pull requests" under Settings > Actions > General.
+1. Add `CHANGELOG.md` (`# Changelog` works). Releases go above the first `##` heading, with "Breaking Changes", "Features" and "Bug Fixes".
+2. Enable "Allow GitHub Actions to create and approve pull requests" under Settings > Actions > General.
 
 Write one sentence of at most 90 characters with a trailing newline in `changelog.d/<PR number>.<type>.md` (`feat`, `fix` or `breaking`), such as `changelog.d/42.feat.md`:
 
@@ -33,7 +32,7 @@ jobs:
   fragment:
     runs-on: ubuntu-latest
     steps:
-      - uses: stickerdaniel/release-captain@<commit-sha> # v1.0.0
+      - uses: stickerdaniel/release-captain@<commit-sha> # v1.1.0
         with:
           check: fragment
 ```
@@ -52,11 +51,9 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: stickerdaniel/release-captain/.github/workflows/release-pr.yml@<commit-sha> # v1.0.0
+    uses: stickerdaniel/release-captain/.github/workflows/release-pr.yml@<commit-sha> # v1.1.0
     with:
       first-version: 0.1.0
-      release-files: CHANGELOG.md
-      prepare: pipx run towncrier==26.9.0 build --version "$VERSION" --date "$RELEASE_DATE" --yes
 ```
 
 `.github/workflows/release.yml`:
@@ -73,7 +70,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: stickerdaniel/release-captain/.github/workflows/release.yml@<commit-sha> # v1.0.0
+    uses: stickerdaniel/release-captain/.github/workflows/release.yml@<commit-sha> # v1.1.0
     with:
       project: My project
 ```
@@ -87,9 +84,7 @@ In `.github/workflows/release-pr.yml`, bump the package version (npm example):
 release-files: |
   package.json
   package-lock.json
-prepare: |
-  npm version "$VERSION" --no-git-tag-version
-  pipx run towncrier==26.9.0 build --version "$VERSION" --date "$RELEASE_DATE" --yes
+prepare: npm version "$VERSION" --no-git-tag-version
 ```
 
 Replace `.github/workflows/release.yml`:
@@ -111,7 +106,7 @@ jobs:
     steps:
       # Checkout, read the version and build your package here.
       - id: notes
-        uses: stickerdaniel/release-captain@<commit-sha> # v1.0.0
+        uses: stickerdaniel/release-captain@<commit-sha> # v1.1.0
         with:
           check: release-notes
           release-version: ${{ steps.version.outputs.version }}
@@ -126,7 +121,7 @@ jobs:
     needs: [pack, publish]
     permissions:
       contents: write
-    uses: stickerdaniel/release-captain/.github/workflows/github-release.yml@<commit-sha> # v1.0.0
+    uses: stickerdaniel/release-captain/.github/workflows/github-release.yml@<commit-sha> # v1.1.0
     with:
       tag: v${{ needs.pack.outputs.version }}
       commit: ${{ github.sha }}
@@ -138,7 +133,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: stickerdaniel/release-captain/.github/workflows/thanks.yml@<commit-sha> # v1.0.0
+    uses: stickerdaniel/release-captain/.github/workflows/thanks.yml@<commit-sha> # v1.1.0
     with:
       tag: v${{ needs.pack.outputs.version }}
       version: ${{ needs.pack.outputs.version }}
@@ -150,7 +145,9 @@ jobs:
 
 - Checks on the release pull request start after "Approve workflows to run" or after a person closes and reopens it.
 - The next update overwrites the release pull request branch, so edits go to the default branch.
+- To add highlights, set `highlights: .github/release-highlights.md` in `.github/workflows/release-pr.yml`, add that file to `paths` and write a Markdown list in `.github/release-highlights.md` on the default branch. The release pull request moves the text under "Highlights" at the top of the release and deletes the file.
 - A changelog file merged after the last release pull request update stops the release before publishing, so move its entry into that version's section by hand and delete the file.
+- If `prepare` folds the changelog and deletes every changelog file, its format stays.
 
 Inputs and outputs: [`action.yml`](action.yml), [`release-pr.yml`](.github/workflows/release-pr.yml), [`release.yml`](.github/workflows/release.yml), [`github-release.yml`](.github/workflows/github-release.yml) and [`thanks.yml`](.github/workflows/thanks.yml).
 

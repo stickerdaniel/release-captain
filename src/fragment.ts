@@ -11,6 +11,8 @@ export const DEFAULT_CATEGORIES: CategoryMap = new Map([
 	['fix', 'fix']
 ]);
 
+export const HEADINGS = { breaking: 'Breaking Changes', feat: 'Features', fix: 'Bug Fixes', docs: 'Documentation' };
+
 export const MAX_FRAGMENT_CHARS = 90;
 export const INVALID_DIRECTORY =
 	'fragment-directory must be a repository-relative directory such as changelog.d.';
@@ -18,6 +20,8 @@ export const INVALID_PATHS =
 	'fragment-paths must list repository-relative directories, one per line, such as packages/cli.';
 export const INVALID_CATEGORIES = `fragment-categories must be a JSON object that maps ${BREAKING} or a title type (${ALLOWED_TYPES.join(', ')}) to a lowercase category name.`;
 export const TITLE_SOURCE = 'This check reads the changelog fragment type from the PR title.';
+
+export const FRAGMENT = /^(?<number>[1-9][0-9]*)\.(?<type>[a-z][a-z0-9_-]*)\.md$/u;
 
 const README = 'README.md';
 const NO_EOF_NEWLINE = '\\ No newline at end of file';
@@ -129,7 +133,7 @@ function needsFragment(input: FragmentInput): boolean {
 }
 
 async function contentError(file: ChangedFile, read: ReadText): Promise<string | undefined> {
-	const notText = `${shown(file.filename)} must be a text file ending in a newline, as \`towncrier create\` writes it.`;
+	const notText = `${shown(file.filename)} must be a text file ending in a newline.`;
 	if (!hasTextPatch(file)) return notText;
 	const text = await read(file.filename);
 	if (text === undefined || !text.endsWith('\n')) return notText;
@@ -190,7 +194,7 @@ export async function checkFragments(input: FragmentInput): Promise<string[]> {
 	const expected = `${own}${required}.md`;
 	if (!files.some((file) => file.filename === expected && file.status === 'added')) {
 		errors.push(
-			`This pull request needs ${expected} with one user-facing sentence. If it already has a fragment of another type, rename that file and edit it. Do not run \`towncrier create\` again: a second run writes a numbered copy such as ${own}${required}.1.md, which this check rejects.`
+			`This pull request needs ${expected} with one user-facing sentence. If it already has a fragment of another type, rename that file and edit it.`
 		);
 	}
 	return errors;

@@ -1,8 +1,6 @@
-import path from 'node:path';
-import { parse as parseToml } from 'smol-toml';
 import { compare } from 'semver';
-import { MAX_FRAGMENT_CHARS, sentence } from './fragment';
-import { type GitHub, CheckError, type MergedPulls, isRecord } from './github';
+import { HEADINGS, MAX_FRAGMENT_CHARS, sentence } from './fragment';
+import { type GitHub, CheckError, type MergedPulls } from './github';
 
 export const INVALID_VERSION = 'release-version must be a version such as 1.2.3 or 1.2.3-rc.1.';
 
@@ -67,7 +65,7 @@ export function releaseNotes(input: ReleaseNotesInput): ReleaseNotes {
 	if (input.pending.length > 0) {
 		const repair =
 			sections.length === 0
-				? `Run towncrier build --version ${version} and commit the folded changelog.`
+				? `Fold them into a ${version} section of ${changelogPath} and delete their files.`
 				: `Move each entry with its pull request link, as in the other entries, into the ${version} section of ${changelogPath} and delete its file.`;
 		errors.push(`${directory} still holds ${input.pending.join(', ')}. ${repair}`);
 	}
@@ -124,7 +122,6 @@ export interface Composition {
 	repository: string;
 	authors: ReadonlyMap<string, string>;
 	newcomers: ReadonlySet<string>;
-	fixHeading: string | undefined;
 	install: string | undefined;
 	compare: Compare | undefined;
 }
@@ -175,7 +172,7 @@ function credit(section: string, repository: string, authors: ReadonlyMap<string
 	return { text, contributors };
 }
 
-function layout(section: string, fixes: string | undefined): string {
+function layout(section: string): string {
 	const lines = section.split('\n');
 	const starts = lines.flatMap((line, index) => (line.startsWith(CATEGORY) ? [index] : []));
 	const first = starts[0];
@@ -185,11 +182,11 @@ function layout(section: string, fixes: string | undefined): string {
 		body: lines.slice(start + 1, starts[index + 1] ?? lines.length).join('\n').trim()
 	}));
 	const names = categories.map(({ name }) => name.trim());
-	const fold = fixes !== undefined && names.includes(fixes) && names.some((name) => name !== fixes);
+	const fold = names.some((name) => name !== HEADINGS.fix);
 	const parts = categories.map(({ name, body }) => {
-		if (!fold || name.trim() !== fixes) return `## ${name}\n\n${body}`.trimEnd();
+		if (!fold || name.trim() !== HEADINGS.fix) return `## ${name}\n\n${body}`.trimEnd();
 		const count = body.split('\n').filter((line) => line.startsWith('- ')).length;
-		return `<details>\n<summary><b>${fixes} (${count})</b></summary>\n\n${body}\n\n</details>`;
+		return `<details>\n<summary><b>${HEADINGS.fix} (${count})</b></summary>\n\n${body}\n\n</details>`;
 	});
 	return [lines.slice(0, first).join('\n').trim(), ...parts].filter((part) => part !== '').join('\n\n');
 }
@@ -201,7 +198,7 @@ export function compareLine(repository: string, compare: Compare): string {
 
 export function compose(input: Composition): string {
 	const { text, contributors } = credit(silenceMentions(input.section.trim()), input.repository, input.authors);
-	const parts = [layout(text, input.fixHeading)];
+	const parts = [layout(text)];
 	if (input.install !== undefined) parts.push(input.install);
 	const newcomers = contributors.filter((login) => input.newcomers.has(folded(login)));
 	if (newcomers.length > 0) parts.push(NEW_CONTRIBUTORS + newcomers.map((login) => `@${login}`).join(', '));
@@ -264,60 +261,6 @@ export function predecessors(tags: readonly string[], prefix: string, version: s
 		.map(({ tag }) => tag);
 }
 
-export type ReadFile = (relative: string) => string | undefined;
-
-export interface FixHeading {
-	heading: string | undefined;
-	source: string | undefined;
-}
-
-function towncrierTable(file: string, text: string, required: boolean): Record<string, unknown> | undefined {
-	let document: unknown;
-	try {
-		document = parseToml(text);
-	} catch {
-		throw new CheckError(`${file} is not valid TOML.`);
-	}
-	const table = isRecord(document) && isRecord(document.tool) ? document.tool.towncrier : undefined;
-	if (isRecord(table)) return table;
-	if (required || table !== undefined) throw new CheckError(`${file} has no [tool.towncrier] table.`);
-	return undefined;
-}
-
-function resolvesTo(file: string, table: Record<string, unknown>, key: string, base: string, expected: string, input: string) {
-	const value = table[key];
-	const resolved = typeof value === 'string' ? path.posix.join(base, value) : undefined;
-	if (resolved !== path.posix.normalize(expected)) {
-		throw new CheckError(`${file} sets ${key} to ${resolved ?? 'nothing'}, but ${input} is ${expected}.`);
-	}
-}
-
-export function fixHeading(read: ReadFile, directory: string, changelog: string): FixHeading {
-	const base = path.posix.dirname(directory);
-	const configs = [
-		{ file: path.posix.join(base, 'towncrier.toml'), required: true },
-		{ file: path.posix.join(base, 'pyproject.toml'), required: false }
-	];
-	for (const { file, required } of configs) {
-		const text = read(file);
-		if (text === undefined) continue;
-		const table = towncrierTable(file, text, required);
-		if (table === undefined) continue;
-		resolvesTo(file, table, 'directory', base, directory, 'fragment-directory');
-		resolvesTo(file, table, 'filename', base, changelog, 'changelog');
-		const types = table.type ?? [];
-		if (!Array.isArray(types) || !types.every(isRecord)) throw new CheckError(`${file} has a malformed towncrier type list.`);
-		const fixes = types.filter((type) => type.directory === 'fix');
-		if (fixes.length > 1) throw new CheckError(`${file} has ${fixes.length} towncrier types with directory fix; the fold needs one.`);
-		const name = fixes[0]?.name;
-		if (fixes.length === 1 && (typeof name !== 'string' || name === '')) {
-			throw new CheckError(`${file} has a towncrier type with directory fix and no name.`);
-		}
-		return { heading: typeof name === 'string' ? name : undefined, source: file };
-	}
-	return { heading: undefined, source: undefined };
-}
-
 export type ReleaseApi = Pick<
 	GitHub,
 	'repository' | 'pullAuthor' | 'mergedPullNumbers' | 'tagExists' | 'matchingTags' | 'compareStatus'
@@ -330,7 +273,6 @@ export interface ReleaseRequest {
 	previousTag: string;
 	sha: string | undefined;
 	install: string | undefined;
-	fix: FixHeading;
 }
 
 export interface ComposedRelease {
@@ -389,7 +331,6 @@ export async function composeRelease(api: ReleaseApi, request: ReleaseRequest): 
 		repository: api.repository,
 		authors,
 		newcomers,
-		fixHeading: request.fix.heading,
 		install: request.install,
 		compare
 	});
@@ -399,9 +340,6 @@ export async function composeRelease(api: ReleaseApi, request: ReleaseRequest): 
 				? `No earlier tag is an ancestor of ${request.sha}; the notes have no compare link.`
 				: 'previous-tag is empty; the notes have no compare link.'
 			: `The notes compare ${compare.previous}...${compare.release}.`,
-		request.fix.heading === undefined
-			? 'No towncrier type has directory fix, so no category is folded.'
-			: `Bug fixes fold under "${request.fix.heading}" from ${request.fix.source}.`,
 		`Credited ${authors.size} pull request(s); ${newcomers.size} new contributor(s).`
 	];
 	return { body, notes };

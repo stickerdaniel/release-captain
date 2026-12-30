@@ -4,13 +4,15 @@ on:
   workflow_call:
     inputs:
       prepare:
-        description: Shell command that writes the version files and folds the changelog. It gets VERSION, RELEASE_DATE and a read-only GH_TOKEN.
-        required: true
+        description: Shell command that writes the version files. It gets VERSION, RELEASE_DATE and a read-only GH_TOKEN. The changelog is folded after it, unless the command has folded it and deleted every fragment.
+        required: false
         type: string
+        default: ""
       release-files:
         description: Files the prepare command may change or delete besides the changelog and the fragments, one path per line.
-        required: true
+        required: false
         type: string
+        default: ""
       changelog:
         description: Changelog file.
         required: false
@@ -23,6 +25,11 @@ on:
         default: changelog.d
       fragment-categories:
         description: The fragment-categories input of the fragment check.
+        required: false
+        type: string
+        default: ""
+      highlights:
+        description: Optional Markdown file, such as .github/release-highlights.md. Its text goes under Highlights at the top of the release, and the release pull request deletes it.
         required: false
         type: string
         default: ""
@@ -97,7 +104,7 @@ jobs:
           release-branch: ${{ inputs.branch }}
 
       - name: Run the prepare command
-        if: steps.next.outputs.release == 'true'
+        if: steps.next.outputs.release == 'true' && inputs.prepare != ''
         env:
           PREPARE: ${{ inputs.prepare }}
           VERSION: ${{ steps.next.outputs.version }}
@@ -106,6 +113,16 @@ jobs:
           RELEASE_DATE="$(date -u +%F)"
           export RELEASE_DATE
           bash -euo pipefail -c "$PREPARE"
+
+      - name: Fold the changelog
+        if: steps.next.outputs.release == 'true'
+        uses: $/
+        with:
+          check: fold
+          changelog: ${{ inputs.changelog }}
+          fragment-directory: ${{ inputs.fragment-directory }}
+          highlights: ${{ inputs.highlights }}
+          release-version: ${{ steps.next.outputs.version }}
 
       - name: Write the pull request body
         if: steps.next.outputs.release == 'true'
@@ -184,7 +201,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
           CHANGELOG: ${{ inputs.changelog }}
           FRAGMENT_DIRECTORY: ${{ inputs.fragment-directory }}
-          RELEASE_FILES: ${{ inputs.release-files }}
+          RELEASE_FILES: "${{ inputs.release-files }}\n${{ inputs.highlights }}"
         run: |
           set -euo pipefail
           fail() { echo "::error::$1"; exit 1; }

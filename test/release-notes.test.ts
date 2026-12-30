@@ -61,7 +61,7 @@ describe('release notes', () => {
 	it('asks for the fold when the version has no section', async () => {
 		const run = await release('1.1.0', workspace(FOLDED, ['7.fix.md']));
 		expect(run.errors[0]).toBe(
-			'changelog.d still holds 7.fix.md. Run towncrier build --version 1.1.0 and commit the folded changelog.'
+			'changelog.d still holds 7.fix.md. Fold them into a 1.1.0 section of CHANGELOG.md and delete their files.'
 		);
 	});
 
