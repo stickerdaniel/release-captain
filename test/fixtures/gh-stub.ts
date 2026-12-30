@@ -34,6 +34,7 @@ export interface StubState {
 		storedFile?: string;
 		uploadFails?: boolean;
 		releaseEditFails?: 'before' | 'after';
+		releaseDeleteFails?: boolean;
 	};
 	reads: number;
 }
@@ -97,12 +98,17 @@ function api(): never {
 	}
 	if (method === 'GET' && rest.startsWith('releases?')) {
 		if (state.faults.listStatus !== undefined) httpError(state.faults.listStatus);
+		const releases = state.releases.map((release, index) => ({ id: index + 1, ...release }));
 		const pages: StubRelease[][] = [];
-		for (let start = 0; start < Math.max(state.releases.length, 1); start += PAGE) {
-			pages.push(state.releases.slice(start, start + PAGE));
+		for (let start = 0; start < Math.max(releases.length, 1); start += PAGE) {
+			pages.push(releases.slice(start, start + PAGE));
 		}
 		if (!paginate) finish(0, JSON.stringify(pages[0]));
 		finish(0, JSON.stringify(args.includes('--slurp') ? pages : pages.flat()));
+	}
+	if (method === 'DELETE' && rest.startsWith('releases/')) {
+		if (state.releases.splice(Number(rest.slice('releases/'.length)) - 1, 1).length === 0) httpError(404);
+		finish(0);
 	}
 	if (method === 'GET' && rest.startsWith('releases/tags/')) {
 		const release = state.releases.find((entry) => entry.tag_name === rest.slice('releases/tags/'.length) && !entry.draft);
@@ -164,6 +170,7 @@ function releaseEdit(): never {
 
 function releaseDelete(): never {
 	const release = named();
+	if (state.faults.releaseDeleteFails) finish(1, '', 'HTTP 502: release delete failed\n');
 	state.releases = state.releases.filter((entry) => entry !== release);
 	finish(0);
 }

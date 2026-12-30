@@ -42,6 +42,11 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: github-release-${{ inputs.tag }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   release:
     name: Create the ${{ inputs.tag }} release
@@ -168,8 +173,13 @@ jobs:
             has_files "$RUNNER_TEMP/release.json" || fail "The files of the published $TAG release differ from the files artifact."
             exit 0
           fi
-          [ "$(jq length "$RUNNER_TEMP/matches.json")" -eq 0 ] ||
-            fail "A draft release for $TAG exists. Delete it, then rerun the failed jobs."
+          for draft in $(jq '.[].id' "$RUNNER_TEMP/matches.json"); do
+            body="$(jq -j --argjson id "$draft" '.[] | select(.id == $id) | .body // ""' "$RUNNER_TEMP/matches.json" | sha256sum | cut -d' ' -f1)"
+            [[ -n "$FILES_ARTIFACT_ID" && "$body" = "$NOTES_SHA256" ]] ||
+              fail "A draft release for $TAG exists. Delete it, then rerun the failed jobs."
+            gh api -X DELETE "repos/$GH_REPO/releases/$draft" || fail "Deleting the draft release of an earlier attempt failed."
+            echo "Deleted the draft release $draft of an earlier attempt."
+          done
 
           require_tag " before the release"
           args=(--verify-tag --title "$TAG" --notes-file "$notes" --prerelease="$PRERELEASE")

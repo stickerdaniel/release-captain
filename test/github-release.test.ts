@@ -33,7 +33,7 @@ interface Job {
 const ROOT = path.resolve(import.meta.dirname, '..');
 const STUB = path.join(import.meta.dirname, 'fixtures/gh-stub.ts');
 const read = <T>(file: string): T => parseYaml(readFileSync(path.join(ROOT, file), 'utf8')) as T;
-const workflow = read<{ jobs: { release: { steps: Step[] } } }>('.github/workflows/github-release.yml');
+const workflow = read<{ concurrency: Record<string, unknown>; jobs: { release: { steps: Step[] } } }>('.github/workflows/github-release.yml');
 const action = read<{ outputs: Record<string, { value: string }>; runs: { steps: Step[] } }>('action.yml');
 const plainRelease = read<{ jobs: { notes: Job & { steps: Step[] }; 'github-release': Job; thanks: Job } }>('.github/workflows/release.yml');
 
@@ -553,6 +553,38 @@ describe('files', () => {
 		expect(releases()).toEqual([]);
 	});
 
+	it('publishes on a rerun after the draft of the first run stayed', () => {
+		const witness = produce(NOTES, 1);
+		edit((current) => {
+			current.faults = { uploadFails: true, releaseDeleteFails: true };
+		});
+		const first = release(witness, { files });
+		const left = releases();
+		edit((current) => {
+			current.faults = {};
+		});
+
+		const again = release(witness, { files });
+
+		expect(first.status).not.toBe(0);
+		expect(left).toMatchObject([{ tag_name: TAG, draft: true }]);
+		expect(again.status, again.stdout + again.stderr).toBe(0);
+		expect(releases()).toMatchObject([{ tag_name: TAG, draft: false, assets: expect.arrayContaining(attached(files)) }]);
+	});
+
+	it('leaves a draft with other notes alone and fails', () => {
+		edit((current) => {
+			current.releases = [{ tag_name: TAG, draft: true, body: 'By hand' }];
+		});
+
+		const result = release(produce(NOTES, 1), { files });
+
+		expect(result.status).not.toBe(0);
+		expect(result.stdout).toContain(`::error::A draft release for ${TAG} exists.`);
+		expect(releases()).toMatchObject([{ tag_name: TAG, draft: true, body: 'By hand' }]);
+		expect(creates()).toEqual([]);
+	});
+
 	it('keeps a release that GitHub published with an error', () => {
 		const witness = produce(NOTES, 1);
 		edit((current) => {
@@ -743,6 +775,10 @@ describe('wiring', () => {
 				'notes-sha256': '${{ needs.notes.outputs.notes-sha256 }}'
 			}
 		});
+	});
+
+	it('works on a tag in one run at a time', () => {
+		expect(workflow.concurrency).toEqual({ group: 'github-release-${{ inputs.tag }}', 'cancel-in-progress': false, queue: 'max' });
 	});
 
 	it('hands every input of thanks.yml to the check, the dry run included', () => {
