@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0 (2026-12-30)
+
+### Features
+
+- Attach files to a release before it is published, with the input `files-artifact-id`. ([#13](https://github.com/stickerdaniel/release-captain/pull/13))
+
+### Bug Fixes
+
+- Stop a release that would leave out the entries of a version without a tag. ([#11](https://github.com/stickerdaniel/release-captain/pull/11))
+
 ## 1.1.1 (2026-12-30)
 
 ### Bug Fixes
