@@ -145,6 +145,7 @@ jobs:
 
 - Checks on the release pull request start after "Approve workflows to run" or after a person closes and reopens it.
 - The next update overwrites the release pull request branch, so edits go to the default branch.
+- To add highlights, set `highlights: .github/release-highlights.md` in `.github/workflows/release-pr.yml`, add that file to `paths` and write a Markdown list in `.github/release-highlights.md` on the default branch. The release pull request moves the text under "Highlights" at the top of the release and deletes the file.
 - A changelog file merged after the last release pull request update stops the release before publishing, so move its entry into that version's section by hand and delete the file.
 - If `prepare` folds the changelog and deletes every changelog file, its format stays.
 
