@@ -11,7 +11,7 @@ export const DEFAULT_CATEGORIES: CategoryMap = new Map([
 	['fix', 'fix']
 ]);
 
-export const HEADINGS = { breaking: 'Breaking Changes', feat: 'Features', fix: 'Bug Fixes' };
+export const HEADINGS = { breaking: 'Breaking Changes', feat: 'Features', fix: 'Bug Fixes', docs: 'Documentation' };
 
 export const MAX_FRAGMENT_CHARS = 90;
 export const INVALID_DIRECTORY =

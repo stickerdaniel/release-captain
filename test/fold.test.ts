@@ -12,7 +12,8 @@ const FRAGMENTS = {
 	'912.fix.md': 'Read the units of strokes.\n',
 	'1002.fix.md': 'Leave out empty images.\n',
 	'1001.feat.md': 'Keep `a_b` and *c*\nas they are.\n',
-	'7.breaking.md': 'Drop the old name.\n'
+	'7.breaking.md': 'Drop the old name.\n',
+	'8.docs.md': 'Show the setup.\n'
 };
 
 afterAll(() => rmSync(SCRATCH, { recursive: true, force: true }));
@@ -36,7 +37,8 @@ const SECTION = [
 	'## 1.1.0 (2026-12-30)\n',
 	`### Breaking Changes\n\n- Drop the old name. ${link(7)}\n`,
 	`### Features\n\n- Keep \`a_b\` and *c* as they are. ${link(1001)}\n`,
-	`### Bug Fixes\n\n- Read the units of strokes. ${link(912)}\n- Leave out empty images. ${link(1002)}\n`
+	`### Bug Fixes\n\n- Read the units of strokes. ${link(912)}\n- Leave out empty images. ${link(1002)}\n`,
+	`### Documentation\n\n- Show the setup. ${link(8)}\n`
 ].join('\n');
 
 describe('fold', () => {
@@ -60,7 +62,7 @@ describe('fold', () => {
 			'a type without a heading',
 			`# Changelog\n\n${OLDER}`,
 			{ '7.fix.md': 'One.\n', '8.perf.md': 'Two.\n' },
-			'8.perf.md has no heading in the built-in changelog, which takes breaking, feat, fix. Fold the changelog and delete its fragments in the prepare command.'
+			'8.perf.md has no heading in the built-in changelog, which takes breaking, feat, fix, docs. Fold the changelog and delete its fragments in the prepare command.'
 		],
 		[
 			'a fragment that the prepare command left',
