@@ -33,7 +33,7 @@ export interface StubState {
 		storedBody?: string;
 		storedFile?: string;
 		uploadFails?: boolean;
-		releaseEditFails?: boolean;
+		releaseEditFails?: 'before' | 'after';
 	};
 	reads: number;
 }
@@ -154,8 +154,9 @@ function releaseView(): never {
 
 function releaseEdit(): never {
 	const release = named();
-	if (state.faults.releaseEditFails) finish(1, '', 'HTTP 500: release edit failed\n');
+	if (state.faults.releaseEditFails === 'before') finish(1, '', 'HTTP 502: release edit failed\n');
 	if (args.includes('--draft=false')) release.draft = false;
+	if (state.faults.releaseEditFails === 'after') finish(1, '', 'HTTP 502: release edit failed\n');
 	const latest = args.find((arg) => arg.startsWith('--latest='))?.slice('--latest='.length);
 	if (latest !== undefined) release.latest = latest;
 	finish(0, `https://github.com/${state.repository}/releases/tag/${args[2]}\n`);

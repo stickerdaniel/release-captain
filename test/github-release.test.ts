@@ -539,7 +539,7 @@ describe('files', () => {
 	it.each<[string, StubState['faults']]>([
 		['a file is stored with other bytes', { storedFile: 'half' }],
 		['an upload fails', { uploadFails: true }],
-		['the publication fails', { releaseEditFails: true }],
+		['the publication fails', { releaseEditFails: 'before' }],
 		['the tag moves', { moveTagOnRelease: commit(OTHER) }]
 	])('publishes nothing and leaves no draft when %s', (_, faults) => {
 		edit((current) => {
@@ -551,6 +551,21 @@ describe('files', () => {
 		expect(result.status).not.toBe(0);
 		expect(creates()).toHaveLength(1);
 		expect(releases()).toEqual([]);
+	});
+
+	it('keeps a release that GitHub published with an error', () => {
+		const witness = produce(NOTES, 1);
+		edit((current) => {
+			current.faults.releaseEditFails = 'after';
+		});
+
+		const first = release(witness, { files });
+		const again = release(witness, { files });
+
+		expect(first.status).not.toBe(0);
+		expect(releases()).toMatchObject([{ tag_name: TAG, draft: false }]);
+		expect(again.status, again.stdout + again.stderr).toBe(0);
+		expect(creates()).toHaveLength(1);
 	});
 
 	it.each([
