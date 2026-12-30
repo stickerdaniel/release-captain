@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 
 export interface GitObject {
 	type: 'commit' | 'tag';
@@ -11,6 +13,7 @@ export interface StubRelease {
 	body: string;
 	prerelease?: boolean;
 	latest?: string;
+	assets?: { name: string; digest: string }[];
 }
 
 export interface StubState {
@@ -28,6 +31,7 @@ export interface StubState {
 		listStatus?: number;
 		releaseCreateFails?: boolean;
 		storedBody?: string;
+		storedFile?: string;
 	};
 	reads: number;
 }
@@ -120,6 +124,13 @@ function releaseCreate(): never {
 	};
 	const latest = option('--latest');
 	if (latest !== undefined) release.latest = latest;
+	const files = args.slice(3).filter((arg, index) => !arg.startsWith('--') && !['--title', '--notes-file'].includes(args[index + 2] ?? ''));
+	if (files.length > 0) {
+		release.assets = files.map((asset) => ({
+			name: path.basename(asset),
+			digest: `sha256:${createHash('sha256').update(state.faults.storedFile ?? readFileSync(asset)).digest('hex')}`
+		}));
+	}
 	state.releases.unshift(release);
 	const moved = state.faults.moveTagOnRelease;
 	if (moved !== undefined) {
