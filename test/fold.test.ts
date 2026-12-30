@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { INVALID_HIGHLIGHTS } from '../src/main';
 import { runAction, virtualClock } from './fixtures/github';
 
 const REPO = 'octo/hello';
@@ -18,19 +19,25 @@ const FRAGMENTS = {
 
 afterAll(() => rmSync(SCRATCH, { recursive: true, force: true }));
 
-async function fold(changelog: string, fragments: Record<string, string> = FRAGMENTS) {
+async function fold(changelog: string, fragments: Record<string, string> = FRAGMENTS, highlights = '') {
 	const root = mkdtempSync(path.join(SCRATCH, 'workspace-'));
 	mkdirSync(path.join(root, 'changelog.d'));
 	for (const [name, text] of Object.entries({ 'README.md': 'Text.\n', ...fragments })) {
 		writeFileSync(path.join(root, 'changelog.d', name), text);
 	}
 	writeFileSync(path.join(root, 'CHANGELOG.md'), changelog);
+	writeFileSync(path.join(root, 'highlights.md'), '\n- **Faster.** One image takes 20 ms.\n\n');
 	const run = await runAction({
-		inputs: { check: 'fold', 'release-version': '1.1.0' },
+		inputs: { check: 'fold', 'release-version': '1.1.0', highlights },
 		clock: virtualClock(Date.parse('2026-12-30T23:59:59Z')),
 		env: { GITHUB_WORKSPACE: root, GITHUB_REPOSITORY: REPO, INPUT_TOKEN: '' }
 	});
-	return { ...run, changelog: readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8'), left: readdirSync(path.join(root, 'changelog.d')) };
+	return {
+		...run,
+		changelog: readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8'),
+		left: readdirSync(path.join(root, 'changelog.d')),
+		root: readdirSync(root)
+	};
 }
 
 const SECTION = [
@@ -50,6 +57,25 @@ describe('fold', () => {
 		expect(run.errors).toEqual([]);
 		expect(run.changelog).toBe(after);
 		expect(run.left).toEqual(['README.md']);
+	});
+
+	it('puts the highlights above the entries and deletes their file', async () => {
+		const run = await fold(`# Changelog\n\n${OLDER}`, { '7.fix.md': 'One.\n' }, 'highlights.md');
+		expect(run.changelog).toBe(
+			`# Changelog\n\n## 1.1.0 (2026-12-30)\n\n### Highlights\n\n- **Faster.** One image takes 20 ms.\n\n### Bug Fixes\n\n- One. ${link(7)}\n\n\n${OLDER}`
+		);
+		expect(run.root).toEqual(['CHANGELOG.md', 'changelog.d']);
+	});
+
+	it.each(['', 'missing.md'])('takes no highlights from %j', async (highlights) => {
+		const run = await fold(`# Changelog\n\n${OLDER}`, FRAGMENTS, highlights);
+		expect(run.changelog).toBe(`# Changelog\n\n${SECTION}\n\n${OLDER}`);
+		expect(run.root).toEqual(['CHANGELOG.md', 'changelog.d', 'highlights.md']);
+	});
+
+	it('refuses highlights outside the repository', async () => {
+		const run = await fold(`# Changelog\n\n${OLDER}`, FRAGMENTS, '../highlights.md');
+		expect([run.errors, run.changelog]).toEqual([[INVALID_HIGHLIGHTS], `# Changelog\n\n${OLDER}`]);
 	});
 
 	it('keeps the changelog that the prepare command folded', async () => {

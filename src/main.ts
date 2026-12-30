@@ -47,6 +47,7 @@ export const INPUT_NAMES = [
 	'fragment-directory',
 	'fragment-categories',
 	'fragment-paths',
+	'highlights',
 	'release-version',
 	'changelog',
 	'notes-file',
@@ -68,6 +69,7 @@ export type Inputs = Readonly<Record<InputName, string>>;
 
 export const INVALID_INPUTS = 'The action inputs could not be read.';
 export const UNKNOWN_INPUT = 'The action received an input it does not define.';
+export const INVALID_HIGHLIGHTS = 'highlights must be a repository-relative file such as .github/release-highlights.md.';
 export const INVALID_MODE = `check must be one of ${MODES.join(', ')}.`;
 export const MISSING_WORKSPACE = 'This check needs GITHUB_WORKSPACE.';
 export const INVALID_CHANGELOG = 'changelog must be a repository-relative file such as CHANGELOG.md.';
@@ -116,6 +118,7 @@ function parseInputs(env: Environment): Inputs {
 		'fragment-directory': read('fragment-directory'),
 		'fragment-categories': read('fragment-categories'),
 		'fragment-paths': read('fragment-paths'),
+		highlights: read('highlights'),
 		'release-version': read('release-version'),
 		changelog: read('changelog'),
 		'notes-file': read('notes-file'),
@@ -233,16 +236,21 @@ function foldChangelog(inputs: Inputs, runtime: Runtime): Outcome {
 	const directory = path.join(workspace, parseDirectory(inputs['fragment-directory']));
 	const names = pendingFragments(workspace, parseDirectory(inputs['fragment-directory']));
 	if (names.length === 0) return errors([], ['The prepare command folded the changelog.']);
+	const highlightsPath = inputs.highlights.trim();
+	if (highlightsPath !== '' && !isRelativePath(highlightsPath)) throw new CheckError(INVALID_HIGHLIGHTS);
+	const highlights = highlightsPath === '' ? undefined : readOptional(path.join(workspace, highlightsPath));
 	const folded = fold({
 		changelog,
 		changelogPath,
 		version: parseVersion(inputs['release-version']),
 		date: new Date(runtime.clock.now()).toISOString().slice(0, 10),
 		repository: runtime.env.GITHUB_REPOSITORY ?? '',
+		highlights: highlights?.trim() ?? '',
 		fragments: names.map((name) => ({ name, text: readFileSync(path.join(directory, name), 'utf8') }))
 	});
 	writeFileSync(path.join(workspace, changelogPath), folded);
 	for (const name of names) rmSync(path.join(directory, name));
+	if (highlights !== undefined) rmSync(path.join(workspace, highlightsPath));
 	return errors([], [`${changelogPath} has ${names.length} new changelog fragment(s).`]);
 }
 

@@ -28,6 +28,11 @@ on:
         required: false
         type: string
         default: ""
+      highlights:
+        description: Optional Markdown file, such as .github/release-highlights.md. Its text goes under Highlights at the top of the release, and the release pull request deletes it.
+        required: false
+        type: string
+        default: ""
       tag-prefix:
         description: Text before the version in the release tag, such as v or pkg@.
         required: false
@@ -116,6 +121,7 @@ jobs:
           check: fold
           changelog: ${{ inputs.changelog }}
           fragment-directory: ${{ inputs.fragment-directory }}
+          highlights: ${{ inputs.highlights }}
           release-version: ${{ steps.next.outputs.version }}
 
       - name: Write the pull request body
@@ -195,7 +201,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
           CHANGELOG: ${{ inputs.changelog }}
           FRAGMENT_DIRECTORY: ${{ inputs.fragment-directory }}
-          RELEASE_FILES: ${{ inputs.release-files }}
+          RELEASE_FILES: "${{ inputs.release-files }}\n${{ inputs.highlights }}"
         run: |
           set -euo pipefail
           fail() { echo "::error::$1"; exit 1; }

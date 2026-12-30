@@ -10,6 +10,7 @@ export interface FoldInput {
 	version: string;
 	date: string;
 	repository: string;
+	highlights: string;
 	fragments: readonly { name: string; text: string }[];
 }
 
@@ -40,11 +41,14 @@ export function fold(input: FoldInput): string {
 	const entries = input.fragments
 		.map(({ name, text }) => entry(name, text, input.repository))
 		.sort((a, b) => a.number - b.number);
-	const groups = Object.entries(HEADINGS).flatMap(([type, heading]) => {
+	const groups = Object.entries(HEADINGS).map(([type, heading]) => {
 		const lines = entries.filter((each) => each.type === type).map(({ line }) => line);
-		return lines.length === 0 ? [] : [`### ${heading}\n\n${lines.join('\n')}\n`];
+		return [heading, lines.join('\n')];
 	});
-	const section = `## ${version} (${input.date})\n\n${groups.join('\n')}`;
+	const parts = [['Highlights', input.highlights], ...groups]
+		.filter(([, text]) => text !== '')
+		.map(([heading, text]) => `### ${heading}\n\n${text}\n`);
+	const section = `## ${version} (${input.date})\n\n${parts.join('\n')}`;
 	const start = changelog.search(SECTION);
 	if (start === -1) return `${changelog.trimEnd()}\n\n${section}`;
 	return `${changelog.slice(0, start)}${section}\n\n${changelog.slice(start)}`;

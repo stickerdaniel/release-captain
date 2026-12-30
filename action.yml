@@ -21,6 +21,10 @@ inputs:
     description: Directories, one per line. A title-required fragment is needed only when the pull request changes a file under one of them. Empty requires it for every change.
     required: false
     default: ""
+  highlights:
+    description: Markdown file whose text the fold check moves under Highlights at the top of the release, such as .github/release-highlights.md.
+    required: false
+    default: ""
   release-version:
     description: Version the release-notes and release-pr-body checks read from the changelog, and the fold check adds to it, such as 1.2.3. For next-version, a version that replaces the computed one.
     required: false
