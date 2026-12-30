@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { type Fetch, INVALID_LOGIN, OUT_OF_TIME } from '../src/github';
@@ -340,6 +340,42 @@ describe('predecessor', () => {
 	it('skips a higher tag that is not an ancestor', async () => {
 		const result = await predecessor('1.3.0', 'v1.3.0', ['v1.1.0', 'v1.2.0'], { status: { 'v1.2.0': 'diverged' } });
 		expect(result.compare).toBe(compareTo('v1.1.0...v1.3.0'));
+	});
+
+	const twoVersions = (older: string) => {
+		const root = workspace(`### Features\n\n- Alpha. (${link(4)})`, '1.2.0');
+		appendFileSync(path.join(root, 'CHANGELOG.md'), `\n## ${older} (2026-12-29)\n\n### Bug Fixes\n\n- Beta. (${link(5)})\n`);
+		return root;
+	};
+	const releaseAfter = (older: string, tags: string[], previousTag: string) =>
+		run({
+			root: twoVersions(older),
+			inputs: { 'release-version': '1.2.0', 'release-tag': 'v1.2.0', 'previous-tag': previousTag },
+			api: new ReleaseGitHub({ repository: REPO, authors: { '4': 'stickerdaniel' }, tags })
+		});
+
+	it('stops when the version below was never released', async () => {
+		const result = await releaseAfter('1.1.0', ['v1.0.0'], 'auto');
+		expect(result.errors).toEqual([
+			'CHANGELOG.md has a section for 1.1.0, and the tag v1.1.0 is missing. Move its entries into the 1.2.0 section and delete its heading.'
+		]);
+		expect(result.body).toBeUndefined();
+	});
+
+	it.each([
+		['the version below has its tag', '1.1.0', ['v1.0.0', 'v1.1.0'], 'auto', 'v1.1.0'],
+		['the section below is a prerelease', '1.2.0-rc.1', ['v1.0.0'], 'auto', 'v1.0.0'],
+		['previous-tag names the last release', '1.1.0', ['v1.0.0'], 'v1.0.0', 'v1.0.0']
+	])('releases when %s', async (_label, older, tags, previousTag, compared) => {
+		const result = await releaseAfter(older, tags, previousTag);
+		expect(result.errors).toEqual([]);
+		expect(result.body).toContain(compareTo(`${compared}...v1.2.0`));
+	});
+
+	it('releases the first tag of a changelog with older sections', async () => {
+		const result = await releaseAfter('1.1.0', [], 'auto');
+		expect(result.errors).toEqual([]);
+		expect(result.body).toContain('Alpha.');
 	});
 
 	it('looks up an exact previous tag without listing tags', async () => {

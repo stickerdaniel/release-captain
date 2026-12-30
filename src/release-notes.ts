@@ -268,6 +268,8 @@ export type ReleaseApi = Pick<
 
 export interface ReleaseRequest {
 	section: string;
+	changelog: string;
+	changelogPath: string;
 	version: string;
 	releaseTag: string;
 	previousTag: string;
@@ -289,7 +291,16 @@ async function previous(api: ReleaseApi, request: ReleaseRequest): Promise<strin
 	}
 	const prefix = tagPrefix(request.releaseTag, request.version);
 	const sha = parseSha(request.sha);
-	for (const tag of predecessors(await api.matchingTags(prefix), prefix, request.version)) {
+	const earlier = predecessors(await api.matchingTags(prefix), prefix, request.version);
+	const sections = changelogSections(request.changelog).map((section) => `${prefix}${section.version}`);
+	const [older] = predecessors(sections, prefix, request.version);
+	if (earlier.length > 0 && older !== undefined && !earlier.includes(older)) {
+		const version = older.slice(prefix.length);
+		throw new CheckError(
+			`${request.changelogPath} has a section for ${version}, and the tag ${older} is missing. Move its entries into the ${request.version} section and delete its heading.`
+		);
+	}
+	for (const tag of earlier) {
 		const status = await api.compareStatus(tag, sha);
 		if (status === 'ahead' || status === 'identical') return tag;
 	}
