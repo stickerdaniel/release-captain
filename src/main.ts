@@ -342,6 +342,8 @@ async function release(inputs: Inputs, runtime: Runtime): Promise<Outcome> {
 	const github = new GitHub(runtime.env, runtime.fetch, { clock: runtime.clock, budgetMs: COMPOSE_BUDGET_MS });
 	const composed = await composeRelease(github, {
 		section: result.notes,
+		changelog,
+		changelogPath,
 		version,
 		releaseTag,
 		previousTag,
