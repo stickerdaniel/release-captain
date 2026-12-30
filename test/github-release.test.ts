@@ -553,6 +553,38 @@ describe('files', () => {
 		expect(releases()).toEqual([]);
 	});
 
+	it('publishes on a rerun after the draft of the first run stayed', () => {
+		const witness = produce(NOTES, 1);
+		edit((current) => {
+			current.faults = { uploadFails: true, releaseDeleteFails: true };
+		});
+		const first = release(witness, { files });
+		const left = releases();
+		edit((current) => {
+			current.faults = {};
+		});
+
+		const again = release(witness, { files });
+
+		expect(first.status).not.toBe(0);
+		expect(left).toMatchObject([{ tag_name: TAG, draft: true }]);
+		expect(again.status, again.stdout + again.stderr).toBe(0);
+		expect(releases()).toMatchObject([{ tag_name: TAG, draft: false, assets: expect.arrayContaining(attached(files)) }]);
+	});
+
+	it('leaves a draft with other notes alone and fails', () => {
+		edit((current) => {
+			current.releases = [{ tag_name: TAG, draft: true, body: 'By hand' }];
+		});
+
+		const result = release(produce(NOTES, 1), { files });
+
+		expect(result.status).not.toBe(0);
+		expect(result.stdout).toContain(`::error::A draft release for ${TAG} exists.`);
+		expect(releases()).toMatchObject([{ tag_name: TAG, draft: true, body: 'By hand' }]);
+		expect(creates()).toEqual([]);
+	});
+
 	it('keeps a release that GitHub published with an error', () => {
 		const witness = produce(NOTES, 1);
 		edit((current) => {
