@@ -51,5 +51,5 @@ export function fold(input: FoldInput): string {
 	const section = `## ${version} (${input.date})\n\n${parts.join('\n')}`;
 	const start = changelog.search(SECTION);
 	if (start === -1) return `${changelog.trimEnd()}\n\n${section}`;
-	return `${changelog.slice(0, start)}${section}\n\n${changelog.slice(start)}`;
+	return `${changelog.slice(0, start)}${section}\n${changelog.slice(start)}`;
 }
