@@ -33,7 +33,7 @@ interface Job {
 const ROOT = path.resolve(import.meta.dirname, '..');
 const STUB = path.join(import.meta.dirname, 'fixtures/gh-stub.ts');
 const read = <T>(file: string): T => parseYaml(readFileSync(path.join(ROOT, file), 'utf8')) as T;
-const workflow = read<{ jobs: { release: { steps: Step[] } } }>('.github/workflows/github-release.yml');
+const workflow = read<{ concurrency: Record<string, unknown>; jobs: { release: { steps: Step[] } } }>('.github/workflows/github-release.yml');
 const action = read<{ outputs: Record<string, { value: string }>; runs: { steps: Step[] } }>('action.yml');
 const plainRelease = read<{ jobs: { notes: Job & { steps: Step[] }; 'github-release': Job; thanks: Job } }>('.github/workflows/release.yml');
 
@@ -775,6 +775,10 @@ describe('wiring', () => {
 				'notes-sha256': '${{ needs.notes.outputs.notes-sha256 }}'
 			}
 		});
+	});
+
+	it('works on a tag in one run at a time', () => {
+		expect(workflow.concurrency).toEqual({ group: 'github-release-${{ inputs.tag }}', 'cancel-in-progress': false, queue: 'max' });
 	});
 
 	it('hands every input of thanks.yml to the check, the dry run included', () => {

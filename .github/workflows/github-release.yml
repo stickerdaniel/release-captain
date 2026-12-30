@@ -42,6 +42,11 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: github-release-${{ inputs.tag }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   release:
     name: Create the ${{ inputs.tag }} release
