@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1 (2026-12-30)
+
+### Bug Fixes
+
+- A rerun publishes a release after a failed upload left its draft behind. ([#14](https://github.com/stickerdaniel/release-captain/pull/14))
+
 ## 1.2.0 (2026-12-30)
 
 ### Features
